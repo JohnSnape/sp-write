@@ -2,7 +2,7 @@
 
 namespace SPWrite;
 
-public enum CmdKind { Para, Code, Block, Table, Special, Role, Char }
+public enum CmdKind { Para, Code, Block, Table, Special, Role, Char, Option }
 
 /// <summary>One row of the command settings file.</summary>
 public sealed class CommandDef
@@ -35,6 +35,13 @@ public sealed class Settings
     }
 
     public string BodyStyle => StyleOf(".P", "body");
+
+    /// <summary>Address pattern for links into another manuscript (see LinkUrls.Build).</summary>
+    public string LinkUrlPattern => StyleOf("@linkurl", LinkUrls.DefaultPattern);
+
+    /// <summary>Word: a link into another manuscript goes to Other.docx#bookmark ("file")
+    /// or to the @linkurl address ("url").</summary>
+    public bool DocxLinksUseUrl => StyleOf("@linkdocx", "file").Trim().Equals("url", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// A SP-Write.commands.txt beside the exe wins (a portable copy on a USB stick);
@@ -258,6 +265,7 @@ public sealed class Settings
 #   special  built-in commands (.FIG .PB .END .#); only hotkey and description apply
 #   role     the style used for built-in markup (bold, footnotes, table header ...)
 #   char     a character style you mark as {name:text}; @red gives {red:text}
+#   option   a setting; the third column holds its value
 #
 # Style names must match the template exactly, capital letters included.
 #
@@ -306,6 +314,12 @@ public sealed class Settings
 @footnote   | role | footnote     | Ctrl+Shift+F | [^footnote text]
 @index      | role |              | Ctrl+Shift+X | [#index entry]  or  [#Topic; subtopic]
 @tablehead  | role | table header |              | Style of a table's header row
+
+## Links
+@anchor     | role |              | Ctrl+Shift+A | {anchor:NAME} marks a place a link can jump to; no visible text
+@link       | role |              | Ctrl+Shift+J | Link: text that jumps to an anchor, written {link:text, a bar, NAME}
+@linkurl    | option | https://federaldeskbook.com/california-recodified/codes/{code-slug}/ch-{chapter}.html#s-{section} | | Address for a link to an anchor in another manuscript of the folder (InDesign; Word too when @linkdocx is url)
+@linkdocx   | option | file         |              | Word links into another manuscript: file = Other.docx#bookmark, url = the @linkurl address
 """;
 }
 

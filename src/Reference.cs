@@ -95,6 +95,8 @@ public static class Reference
                 case "@code": type = "`code`"; show = "`code`"; break;
                 case "@footnote": type = "[^Footnote text.]"; show = "a numbered footnote"; break;
                 case "@index": type = "[#Topic; subtopic]"; show = "an index entry (no visible text)"; break;
+                case "@anchor": type = "{anchor:PEN 230.010}"; show = "a link destination (no visible text)"; break;
+                case "@link": type = "{link:230.020|PEN 230.020}"; show = "230.020 as a link"; break;
             }
             if (c.Kind == CmdKind.Char)
             {
@@ -108,6 +110,21 @@ public static class Reference
         L(".END");
         L(".P1 A marker only counts when it touches a word: `2 * 3 * 4` stays as typed. Inside {red:a colored style} the colored style wins over bold and italic, because InDesign gives each run of text one character style.");
         L(".P1 Add your own character styles to the settings file as `@name | char | style name | key | description`; they are written `{name:text}`.");
+
+        L(".H2 Links");
+        L($".P1 `{{anchor:NAME}}` marks a place a link can jump to; it prints nothing. `{{link:text|NAME}}` prints the text as a link to the anchor NAME. Anchor names are whatever you choose, spaces and dots included, and each one may be used only once in a manuscript:");
+        L(".CODE");
+        L(".SEC {anchor:PEN 230.010}{secno:§ 230.010.} As provided in Section {link:230.020|PEN 230.020} and in");
+        L("Section {link:1930.010|HSC 1930.010} of the Health and Safety Code ...");
+        L(".END");
+        L(".P1 The display text may hold text styles and the usual escapes; the target is everything after the last bar. A link's target can be an anchor in the same manuscript or in any other .spw file in the same folder, so a set of books can cite one another. A link whose target is found nowhere gets a red dot, and is exported as plain text.");
+        L(".P1 **InDesign.** Each anchor becomes a hyperlink text destination with the anchor's name, and each link a hyperlink to it. A link into another manuscript becomes a hyperlink to a web address, built from the `@linkurl` setting:");
+        L(".CODE");
+        L(s.LinkUrlPattern);
+        L(".END");
+        L(".P1 In the address, {name} is the whole anchor name, {code} the part before its first space, {section} the part after it, {chapter} the section up to its first dot, {code-slug} the target manuscript's file name in lower case with dashes (Health and Safety Code.spw gives health-and-safety-code), {file} that file name, and {bookmark} the Word bookmark name. Once several stories are placed into one InDesign document, the InDesign script link-anchors.jsx, which comes beside SP-Write.exe, re-points those links at the text destinations by name.".Replace("{", "\\{").Replace("}", "\\}"));
+        L(".P1 **Word.** Anchors become bookmarks; Word names allow no spaces or dots, so `PEN 230.010` becomes `PEN_230_010`. A link into another manuscript goes to that manuscript's Word file beside this one (`Health and Safety Code.docx` at bookmark `HSC_1930_010`), or to the `@linkurl` address when the `@linkdocx` setting is `url`.");
+        L(".P1 Both settings are `option` lines in the command settings or a stylesheet, such as `@linkdocx | option | url`.");
 
         L(".H2 Typing the marker characters themselves");
         L(".TABLE");

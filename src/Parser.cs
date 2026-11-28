@@ -13,12 +13,15 @@ public sealed class LineInfo
     public string Label = "";
     public string? Error;
     public List<(int Start, int Length, HlKind Kind)> Highlights = new();
+    public bool HasAnchor;          // the line holds an {anchor:}; the style column marks it
 }
 
 public sealed class ParseResult
 {
     public Manuscript Doc = new();
     public LineInfo[] Lines = Array.Empty<LineInfo>();
+    /// <summary>Every {link:} with the 0-based line it is on, for LinkCheck.</summary>
+    public List<(int Line, string Target)> LinkSites = new();
     public IEnumerable<(int Line, string Message)> Errors =>
         Lines.Select((l, i) => (i + 1, l.Error)).Where(x => x.Error != null).Select(x => (x.Item1, x.Error!));
 }
@@ -46,10 +49,15 @@ public sealed class Parser
         public Table? Table;
     }
 
+    ParseResult _res = null!;
+    int _line;                                   // 0-based line being parsed
+    readonly Dictionary<string, int> _anchorLines = new(StringComparer.Ordinal);
+
     public ParseResult Parse(string text)
     {
         var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-        var res = new ParseResult { Lines = new LineInfo[lines.Length] };
+        var res = _res = new ParseResult { Lines = new LineInfo[lines.Length] };
+        _anchorLines.Clear();
         var doc = res.Doc;
         doc.FootnoteStyle = _s.StyleOf("@footnote", "footnote");
         var stack = new Stack<Frame>();
@@ -268,6 +276,9 @@ public sealed class Parser
             int last = Array.FindLastIndex(res.Lines, l => l.Label.EndsWith('↓'));
             if (last >= 0) res.Lines[last].Error = $"{pending.Name} has no text after it";
         }
+        foreach (var li in res.Lines)
+            if (li.HasAnchor) li.Label = "⚓ " + li.Label;
+        doc.LocalAnchors.UnionWith(_anchorLines.Keys);
         return res;
     }
 
@@ -294,11 +305,15 @@ public sealed class Parser
     /// <summary>Cell ranges in a table row; a leading and trailing | are optional.</summary>
     static List<(int, int)> SplitCells(string raw)
     {
+        // a | inside {name:...} (a link's |target, say) does not split the row
         var cuts = new List<int>();
+        int depth = 0;
         for (int k = 0; k < raw.Length; k++)
         {
             if (raw[k] == '\\') { k++; continue; }
-            if (raw[k] == '|') cuts.Add(k);
+            if (raw[k] == '{' && CharOpen.Match(raw, k).Success) depth++;
+            else if (raw[k] == '}' && depth > 0) depth--;
+            else if (raw[k] == '|' && depth == 0) cuts.Add(k);
         }
         int start = 0, end = raw.Length;
         var trimmedStart = raw.Length - raw.TrimStart().Length;
@@ -327,9 +342,15 @@ public sealed class Parser
 
     List<Inline> Inlines(string s, int a, int b, bool code, int line, LineInfo info)
     {
+        _line = line;
         var outp = new List<Inline>();
         Span(s, a, b, F.None, code, outp, info);
-        // merge neighbours with the same style (escapes split runs)
+        return Merge(outp);
+    }
+
+    /// <summary>Joins neighbouring text runs with the same style (escapes split runs).</summary>
+    static List<Inline> Merge(List<Inline> outp)
+    {
         var merged = new List<Inline>();
         foreach (var r in outp)
         {
@@ -429,9 +450,15 @@ public sealed class Parser
             if (!code && c == '{')
             {
                 var m = CharOpen.Match(s, i);
-                if (m.Success && m.Index + m.Length <= b)
+                var key = m.Success ? m.Groups[1].Value.ToLowerInvariant() : "";
+                if (m.Success && m.Index + m.Length <= b && key is "anchor" or "link")
                 {
-                    var def = _s.Find("@" + m.Groups[1].Value.ToLowerInvariant());
+                    if (LinkMarker(s, i, m.Length, b, key, f, outp, info, named, Flush, out int next))
+                    { i = next; continue; }
+                }
+                else if (m.Success && m.Index + m.Length <= b)
+                {
+                    var def = _s.Find("@" + key);
                     int j = FindBrace(s, i + m.Length, b);
                     if (def == null || def.Kind != CmdKind.Char)
                         info.Error ??= $"unknown character style {{{m.Groups[1].Value}:";
@@ -485,7 +512,70 @@ public sealed class Parser
         Flush();
     }
 
-    static string Unescape(string s)
+    /// <summary>
+    /// {anchor:NAME} and {link:text|NAME}. Returns false (and reports why) when the marker
+    /// is malformed, so its characters are kept as typed.
+    /// </summary>
+    bool LinkMarker(string s, int i, int openLen, int b, string key, F f, List<Inline> outp,
+                    LineInfo info, string? named, Action flush, out int next)
+    {
+        next = i;
+        var tag = s.Substring(i + 1, openLen - 2);       // as typed, for messages
+        int j = FindBrace(s, i + openLen, b);
+        if (j < 0) { info.Error ??= $"{{{tag}: has no closing }}"; return false; }
+
+        if (key == "anchor")
+        {
+            var name = Unescape(s[(i + openLen)..j]).Trim();
+            if (name.Length == 0) { info.Error ??= "{anchor: needs a name, such as {anchor:PEN 230.010}"; return false; }
+            flush();
+            if (_anchorLines.TryGetValue(name, out var first))
+                info.Error ??= $"anchor {name} is already on line {first + 1}";
+            else
+            {
+                _anchorLines[name] = _line;
+                outp.Add(new AnchorRun(name));
+            }
+            info.HasAnchor = true;
+            info.Highlights.Add((i, j - i + 1, HlKind.Note));
+            next = j + 1;
+            return true;
+        }
+
+        int bar = LastBar(s, i + openLen, j);
+        if (bar < 0) { info.Error ??= "{link: needs |target after its text, such as {link:230.020|PEN 230.020}"; return false; }
+        var target = Unescape(s[(bar + 1)..j]).Trim();
+        if (target.Length == 0) { info.Error ??= "{link: has no target after the |"; return false; }
+        flush();
+        var content = new List<Inline>();
+        Span(s, i + openLen, bar, f, false, content, info, named);
+        if (content.Any(r => r is not TextRun))
+            info.Error ??= "link text can hold only text and text styles";
+        var text = Merge(content.OfType<TextRun>().Cast<Inline>().ToList());
+        if (text.Count == 0) info.Error ??= "{link: has no text before the |";
+        outp.Add(new LinkRun(text, target));
+        _res.LinkSites.Add((_line, target));
+        info.Highlights.Add((i, openLen, HlKind.Marker));
+        info.Highlights.Add((bar, j - bar + 1, HlKind.Note));
+        next = j + 1;
+        return true;
+    }
+
+    /// <summary>The last unescaped | between from and to that is not inside braces.</summary>
+    static int LastBar(string s, int from, int to)
+    {
+        int depth = 0, last = -1;
+        for (int k = from; k < to; k++)
+        {
+            if (s[k] == '\\') { k++; continue; }
+            if (s[k] == '{') depth++;
+            else if (s[k] == '}') depth--;
+            else if (s[k] == '|' && depth == 0) last = k;
+        }
+        return last;
+    }
+
+    internal static string Unescape(string s)
     {
         var sb = new StringBuilder();
         for (int i = 0; i < s.Length; i++)

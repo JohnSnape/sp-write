@@ -29,6 +29,7 @@ Command | Meaning
 - **Real InDesign structure:** paragraph and character styles, footnotes, tables with header rows, index entries, page breaks, and colored text styles.
 - **Your style names.** Commands map to the style names in your template through a plain settings file (Tools > Edit Commands and Style Names). Add your own paragraph commands and character styles there.
 - **Plain-text files.** Manuscripts are UTF-8 text with the `.spw` extension. Tools > Open .spw Files with SP-Write makes a double-click open them in SP-Write (current user only, no admin rights needed).
+- **Links between manuscripts.** `{anchor:PEN 230.010}` marks a destination and `{link:230.020|PEN 230.020}` links to one, in the same manuscript or in any other `.spw` file in the same folder. They export as InDesign hyperlinks and Word bookmarks and hyperlinks; a link whose target can't be found gets a red dot.
 - **Imports older manuscripts** written with Markdown-style conventions (```` ``` ```` fences, `**bold**`, `#` headings, `- ` bullets, `|` tables).
 
 The full list of commands is in **[SP-Write Commands.pdf](docs/SP-Write%20Commands.pdf)**, which also opens from Help > Command Reference (F1).
@@ -43,6 +44,31 @@ The full list of commands is in **[SP-Write Commands.pdf](docs/SP-Write%20Comman
 **IDML** (File > Export As) builds a whole document with letter-size pages and threaded frames, for when there's no template. It includes a few spare pages at the end, because InDesign doesn't add pages for overset text when it opens an IDML. They disappear once Smart Text Reflow runs on an edit, or you can delete them.
 
 **DOCX** gives a Word document with the same named styles, real footnotes, numbered and bulleted lists, tables and index (XE) fields.
+
+## Links
+
+```
+.SEC {anchor:PEN 230.010}{secno:§ 230.010.} As provided in Section {link:230.020|PEN 230.020}
+and in Section {link:1930.010|HSC 1930.010} of the Health and Safety Code ...
+```
+
+`{anchor:NAME}` prints nothing; it marks a place a link can jump to. `{link:text|NAME}` prints the text as a link to that anchor (the target is everything after the last `|`). Anchor names may hold spaces and dots, and each may appear only once per manuscript. SP-Write looks for a link's target in the manuscript first, then in the other `.spw` files in its folder.
+
+| | Anchor | Link, same manuscript | Link into another manuscript |
+|---|---|---|---|
+| **ICML / IDML** | hyperlink text destination named `PEN 230.010` | hyperlink to that destination | hyperlink to a web address from `@linkurl` |
+| **DOCX** | bookmark `PEN_230_010` (Word allows no spaces or dots) | `w:hyperlink w:anchor` | `Other Manuscript.docx` at the bookmark, or the `@linkurl` address |
+
+**Why a web address in InDesign.** An ICML file is one story, and a hyperlink in it can only point at a destination written in the same file; there's no way to name a text destination that lives in another story file. So a link into another manuscript gets a URL destination, and its hyperlink is named `TARGET [manuscript n]` (for example `HSC 1930.010 [Penal Code 12]`). After placing several stories into **one** InDesign document, run **`link-anchors.jsx`** (shipped beside SP-Write.exe; put it in InDesign's Scripts panel folder): it embeds the placed `.icml` stories (InDesign locks a linked story's hyperlinks) and re-points every such hyperlink at the text destination of that name. Links whose anchors aren't in the document keep the web address.
+
+The address comes from the `@linkurl` setting (an `option` line in the command settings or a stylesheet). The default is the California recodification site:
+
+```
+@linkurl  | option | https://federaldeskbook.com/california-recodified/codes/{code-slug}/ch-{chapter}.html#s-{section}
+@linkdocx | option | file
+```
+
+`{name}` is the anchor name, `{code}` the part before its first space, `{section}` the rest, `{chapter}` the section up to its first dot, `{code-slug}` the target manuscript's file name in lower case with dashes (`Health and Safety Code.spw` → `health-and-safety-code`), `{file}` that file name and `{bookmark}` the Word bookmark name. Set `@linkdocx` to `url` to make Word use the address too instead of `Other Manuscript.docx#bookmark` (which works when the Word files are exported side by side).
 
 ## Download
 
@@ -69,7 +95,7 @@ dotnet build src -c Release
 tools\publish.ps1            # dist\SP-Write\ and the release zip; rebuilds the PDF through Word
 ```
 
-`SP-Write --selftest results.txt` runs the editor invisibly and checks every Insert action, undo, saving and the menu shortcuts. `tests\indesign-check.ps1` and `tests\word-check.ps1` open the exports of `tests\sample.spw` in InDesign and Word through COM and report what they see: styles, footnotes, tables, index topics, links and overset text.
+`SP-Write --selftest results.txt` runs the editor invisibly and checks every Insert action, undo, saving and the menu shortcuts. `tests\indesign-check.ps1` and `tests\word-check.ps1` open the exports of `tests\sample.spw` in InDesign and Word through COM and report what they see: styles, footnotes, tables, index topics, hyperlinks and overset text. `tests\links\` holds two manuscripts that link to each other; `tests\indesign-check.ps1 -Join "a.icml;b.icml"` places both into one document and runs `link-anchors.jsx`, and `tests\word-check.ps1` checks that every link's bookmark exists, in the other Word file too.
 
 ## License
 

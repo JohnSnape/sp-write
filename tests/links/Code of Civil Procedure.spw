@@ -1,0 +1,10 @@
+.STYLESHEET CA.ss
+.CODETITLE Code of Civil Procedure (test)
+.CHAP CHAPTER 60: Limited Civil Cases
+.SEC {anchor:CCP 60.010}{secno:§ 60.010.} A case is limited as stated in Section {link:60.020|CCP 60.020}.
+.SEC {anchor:CCP 60.020}{secno:§ 60.020.} An action under {link:Chapter 430|HSC 430.010} of the Health and Safety Code, or Section {link:**60.010**|CCP 60.010}.[^See also {link:Section 430.010|HSC 430.010}.]
+.TABLE
+Section | See
+60.010 | {link:60.020|CCP 60.020}
+.END
+.SEC {anchor:CCP 60.030}{secno:§ 60.030.} Escaped \| bar and {link:text with \| bar|CCP 60.010}.

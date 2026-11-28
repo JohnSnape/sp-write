@@ -19,6 +19,86 @@ public sealed class InDesignWriter
 
     public InDesignWriter(Manuscript doc, Settings s) { _doc = doc; _s = s; }
 
+    /// <summary>Goes into hyperlink names (the manuscript's file name), so the names
+    /// stay unique when several stories are placed in one InDesign document.</summary>
+    public string LinkTag = "story";
+
+    // ===================================================================== links
+    //
+    // {anchor:NAME} becomes a HyperlinkTextDestination named NAME inside the story.
+    // {link:text|NAME} becomes a HyperlinkTextSource round the text plus a document-level
+    // Hyperlink: to the text destination when NAME is in this manuscript, otherwise to a
+    // HyperlinkURLDestination built from @linkurl. Each hyperlink is named
+    // "NAME [tag n]", which tools\link-anchors.jsx reads to re-point URL links at text
+    // destinations once all the stories sit in one InDesign document.
+
+    readonly Dictionary<string, string> _destIds = new(StringComparer.Ordinal);   // anchor -> Self
+    readonly Dictionary<string, (string Self, int Key)> _urlDests = new(StringComparer.Ordinal);
+    readonly List<(string Self, string Name, string Source, string Dest)> _hyperlinks = new();
+    int _destKey;
+    readonly Dictionary<string, int> _keys = new(StringComparer.Ordinal);   // destination Self -> DestinationUniqueKey
+
+    void PrepareLinks()
+    {
+        _destIds.Clear(); _urlDests.Clear(); _hyperlinks.Clear(); _keys.Clear(); _destKey = 0;
+        int n = 0;
+        foreach (var a in _doc.Anchors())
+            if (_destIds.TryAdd(a.Name, "u_hd" + (++n).ToString("x"))) _keys[_destIds[a.Name]] = ++_destKey;
+    }
+
+    /// <summary>The Self of the destination a link should go to; null exports plain text.</summary>
+    string? DestinationFor(string target)
+    {
+        if (_destIds.TryGetValue(target, out var self)) return self;
+        if (!_doc.ForeignAnchors.TryGetValue(target, out var file)) return null;
+        var url = LinkUrls.Build(_s.LinkUrlPattern, target, file);
+        if (!_urlDests.TryGetValue(url, out var d))
+        {
+            _urlDests[url] = d = ("u_hu" + (_urlDests.Count + 1).ToString("x"), ++_destKey);
+            _keys[d.Self] = d.Key;
+        }
+        return d.Self;
+    }
+
+    void WriteHyperlinks(XmlWriter w)
+    {
+        foreach (var (url, (self, key)) in _urlDests)
+        {
+            w.WriteStartElement("HyperlinkURLDestination");
+            w.WriteAttributeString("Self", self);
+            w.WriteAttributeString("Name", url);
+            w.WriteAttributeString("DestinationURL", url);
+            w.WriteAttributeString("Hidden", "false");
+            w.WriteAttributeString("DestinationUniqueKey", key.ToString());
+            w.WriteEndElement();
+        }
+        foreach (var (self, name, source, dest) in _hyperlinks)
+        {
+            w.WriteStartElement("Hyperlink");
+            w.WriteAttributeString("Self", self);
+            w.WriteAttributeString("Name", name);
+            w.WriteAttributeString("Source", source);
+            w.WriteAttributeString("Visible", "false");
+            w.WriteAttributeString("Highlight", "None");
+            w.WriteAttributeString("Width", "Thin");
+            w.WriteAttributeString("BorderStyle", "Solid");
+            w.WriteAttributeString("Hidden", "false");
+            // a hyperlink carries its destination's key; IDML resolves the link by it
+            w.WriteAttributeString("DestinationUniqueKey", _keys[dest].ToString());
+            w.WriteStartElement("Properties");
+            w.WriteStartElement("BorderColor");
+            w.WriteAttributeString("type", "enumeration");
+            w.WriteString("Black");
+            w.WriteEndElement();
+            w.WriteStartElement("Destination");
+            w.WriteAttributeString("type", "object");
+            w.WriteString(dest);
+            w.WriteEndElement();
+            w.WriteEndElement();
+            w.WriteEndElement();
+        }
+    }
+
     const string NoCharStyle = "CharacterStyle/$ID/[No character style]";
     const string NoParaStyle = "ParagraphStyle/$ID/[No paragraph style]";
     const string IdPkg = "http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging";
@@ -42,7 +122,7 @@ public sealed class InDesignWriter
 
     public void WriteIcml(string path)
     {
-        _id = 0; BuildTopics();
+        _id = 0; BuildTopics(); PrepareLinks();
         using var fs = File.Create(path);
         using var w = XmlWriter.Create(fs, XmlSettings);
         w.WriteStartDocument(true);
@@ -55,6 +135,7 @@ public sealed class InDesignWriter
         WriteStyleGroups(w);
         WriteIndex(w);
         WriteStory(w, "spw_story");
+        WriteHyperlinks(w);
         w.WriteEndElement();
         w.WriteEndDocument();
     }
@@ -70,7 +151,7 @@ public sealed class InDesignWriter
     public void WriteIdml(string path, PageSetup? page = null)
     {
         page ??= new PageSetup();
-        _id = 0; BuildTopics();
+        _id = 0; BuildTopics(); PrepareLinks();
         int pages = EstimatePages(page);
         var storyId = "u_story";
 
@@ -241,6 +322,7 @@ public sealed class InDesignWriter
             WriteIndex(w);   // before the story, whose page references point at topics
             foreach (var sid in spreadIds) Pkg(w, "Spread", $"Spreads/Spread_{sid}.xml");
             Pkg(w, "Story", $"Stories/Story_{storyId}.xml");
+            WriteHyperlinks(w);   // the story (written first) collected them
             w.WriteEndElement();
         }, standalone: true);
     }
@@ -280,7 +362,7 @@ public sealed class InDesignWriter
             if (b is Paragraph p)
             {
                 var look = StyleLook.For(p.Command);
-                int len = p.Runs.OfType<TextRun>().Sum(r => r.Text.Length);
+                int len = InlineText.TextRuns(p.Runs).Sum(r => r.Text.Length);
                 double scale = look.Size / 11.0;
                 double lines = Math.Max(1, Math.Ceiling(len * scale / charsPerLine));
                 used += lines * look.Size * 1.25 + look.SpaceBefore + look.SpaceAfter;
@@ -552,6 +634,39 @@ public sealed class InDesignWriter
                         w.WriteAttributeString("ReferencedTopic", topic);
                         w.WriteEndElement();
                     }
+                    break;
+
+                case AnchorRun a:
+                    w.WriteAttributeString("AppliedCharacterStyle", NoCharStyle);
+                    if (_destIds.TryGetValue(a.Name, out var did))
+                    {
+                        w.WriteStartElement("HyperlinkTextDestination");
+                        w.WriteAttributeString("Self", did);
+                        w.WriteAttributeString("Name", a.Name);
+                        w.WriteAttributeString("Hidden", "false");
+                        w.WriteAttributeString("DestinationUniqueKey", _keys[did].ToString());
+                        w.WriteEndElement();
+                    }
+                    break;
+
+                case LinkRun l:
+                    // one character style per hyperlink source: the first run's
+                    w.WriteAttributeString("AppliedCharacterStyle", CharSelf(l.Content.OfType<TextRun>().FirstOrDefault()?.CharStyle));
+                    var dest = DestinationFor(l.Target);
+                    if (dest != null)
+                    {
+                        var src = NewId("u_hs");
+                        var name = $"{l.Target} [{LinkTag} {_hyperlinks.Count + 1}]";
+                        w.WriteStartElement("HyperlinkTextSource");
+                        w.WriteAttributeString("Self", src);
+                        w.WriteAttributeString("Name", name);
+                        w.WriteAttributeString("Hidden", "false");
+                        w.WriteAttributeString("AppliedCharacterStyle", "n");
+                        w.WriteElementString("Content", Clean(l.Text));
+                        w.WriteEndElement();
+                        _hyperlinks.Add((NewId("u_hl"), name, src, dest));
+                    }
+                    else w.WriteElementString("Content", Clean(l.Text));
                     break;
             }
             w.WriteEndElement();

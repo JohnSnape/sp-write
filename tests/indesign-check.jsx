@@ -1,7 +1,10 @@
 // Run by indesign-check.ps1 through InDesign's COM DoScript.
 // Places/opens SP-Write exports headlessly and reports what InDesign sees.
-// Arguments: icmlPath, idmlPath, pdfOut (optional; "" to skip)
+// Arguments: icmlPath, idmlPath, pdfOut (optional; "" to skip),
+//            joinIcmls (optional: icml paths split by ";" placed into one document,
+//            then joined with tools/link-anchors.jsx), linkAnchorsJsx
 var icml = arguments[0], idml = arguments[1], pdfOut = arguments[2];
+var joinIcmls = arguments.length > 3 ? arguments[3] : "", linkJsx = arguments.length > 4 ? arguments[4] : "";
 app.scriptPreferences.userInteractionLevel = UserInteractionLevels.NEVER_INTERACT;
 var out = [];
 function log(s) { out.push(s); }
@@ -32,6 +35,20 @@ function describeStory(st) {
     }
 }
 
+function describeLinks(doc) {
+    log("  hyperlinks=" + doc.hyperlinks.length + " text destinations=" + doc.hyperlinkTextDestinations.length +
+        " url destinations=" + doc.hyperlinkURLDestinations.length);
+    var hl = doc.hyperlinks.everyItem().getElements();
+    for (var i = 0; i < hl.length && i < 12; i++) {
+        var h = hl[i], d = h.destination, where;
+        if (d instanceof HyperlinkTextDestination)
+            where = "anchor " + d.name + " at '" + d.destinationText.paragraphs[0].contents.toString().substr(0, 24) + "'";
+        else if (d instanceof HyperlinkURLDestination) where = "url " + d.destinationURL;
+        else where = String(d);
+        log("  link '" + h.source.sourceText.contents + "' -> " + where);
+    }
+}
+
 function swatchesAndIndex(doc) {
     var sw = [];
     for (var i = 0; i < doc.swatches.length; i++)
@@ -58,7 +75,9 @@ try {
     for (var li = 0; li < doc.links.length; li++)
         log("  link: " + doc.links[li].name + " status=" + doc.links[li].status);
     describeStory(st);
+    describeLinks(doc);
     swatchesAndIndex(doc);
+    if (doc.paragraphStyles.itemByName("h1").isValid && doc.paragraphStyles.itemByName("code").isValid)
     log("  h1 pointSize=" + doc.paragraphStyles.itemByName("h1").pointSize +
         " code font=" + doc.paragraphStyles.itemByName("code").appliedFont.name);
     doc.close(SaveOptions.NO);
@@ -95,6 +114,7 @@ try {
             " spread bounds=" + tfx.geometricBounds.join(","));
     }
     describeStory(s3);
+    describeLinks(d3);
     swatchesAndIndex(d3);
     if (pdfOut != "") {
         d3.exportFile(ExportFormat.PDF_TYPE, File(pdfOut), false);
@@ -102,5 +122,25 @@ try {
     }
     d3.close(SaveOptions.NO);
 } catch (e) { log("IDML ERROR: " + e + " line " + e.line); }
+
+// ---- 4. several ICMLs placed into one document, then joined with link-anchors.jsx
+if (joinIcmls != "") {
+    try {
+        var d4 = app.documents.add(false);
+        var files = joinIcmls.split(";");
+        for (var f4 = 0; f4 < files.length; f4++) {
+            var pg4 = f4 == 0 ? d4.pages[0] : d4.pages.add();
+            var tf4 = pg4.textFrames.add({ geometricBounds: [36, 36, 756, 576] });
+            tf4.place(File(files[f4]));
+        }
+        log("JOINED " + files.length + " stories, before link-anchors:");
+        describeLinks(d4);
+        var SPW_NO_RUN = true;
+        $.evalFile(File(linkJsx));
+        log("  link-anchors: " + spwLinkAnchors(d4));
+        describeLinks(d4);
+        d4.close(SaveOptions.NO);
+    } catch (e) { log("JOIN ERROR: " + e + " line " + e.line); }
+}
 
 out.join("\n");

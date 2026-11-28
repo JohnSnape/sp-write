@@ -28,6 +28,7 @@ public sealed class DocxWriter
     {
         _footnotes.Clear(); _numGroups = 0;
         AssignStyleIds();
+        PrepareLinks();
 
         // The body is written first because it discovers footnotes and list groups.
         var body = new MemoryStream();
@@ -63,8 +64,7 @@ public sealed class DocxWriter
             <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>
             <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>
             <Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>
-            </Relationships>
-            """);
+            """ + "\n" + LinkRels(_docRels) + "</Relationships>");
         Text(zip, "word/settings.xml",
             """
             <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -75,8 +75,78 @@ public sealed class DocxWriter
         var de = zip.CreateEntry("word/document.xml");
         using (var st = de.Open()) { body.Position = 0; body.CopyTo(st); }
         Part(zip, "word/styles.xml", WriteStyles);
+        _curRels = _fnRels;
         Part(zip, "word/footnotes.xml", WriteFootnotes);
+        if (_fnRels.Count > 0)
+            Text(zip, "word/_rels/footnotes.xml.rels",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" +
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n" +
+                LinkRels(_fnRels) + "</Relationships>");
         Part(zip, "word/numbering.xml", WriteNumbering);
+    }
+
+    // ------------------------------------------------------------------- links
+    //
+    // {anchor:PEN 230.010} becomes the bookmark PEN_230_010 (Word names allow no spaces
+    // or dots). A link to an anchor in this manuscript is <w:hyperlink w:anchor>; one to
+    // an anchor in another manuscript of the folder points at Other.docx with the
+    // bookmark, the way Word itself writes such a link, or at the @linkurl address.
+
+    readonly Dictionary<string, string> _bookmarks = new(StringComparer.Ordinal);   // anchor -> bookmark
+    readonly List<(string Id, string Target)> _docRels = new(), _fnRels = new();
+    List<(string Id, string Target)> _curRels = null!;
+    readonly Dictionary<string, string> _relIds = new(StringComparer.Ordinal);
+    int _bookmarkId;
+
+    void PrepareLinks()
+    {
+        _bookmarks.Clear(); _docRels.Clear(); _fnRels.Clear(); _relIds.Clear(); _bookmarkId = 0;
+        _curRels = _docRels;
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in _doc.Anchors())
+        {
+            if (_bookmarks.ContainsKey(a.Name)) continue;
+            var b = LinkUrls.Bookmark(a.Name);
+            var bb = b; int n = 2;
+            while (!used.Add(bb)) bb = (b.Length > 36 ? b[..36] : b) + "_" + n++;
+            _bookmarks[a.Name] = bb;
+        }
+    }
+
+    static string LinkRels(List<(string Id, string Target)> rels)
+    {
+        var sb = new StringBuilder();
+        foreach (var (id, target) in rels)
+            sb.Append("<Relationship Id=\"").Append(id)
+              .Append("\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"")
+              .Append(System.Security.SecurityElement.Escape(target))
+              .Append("\" TargetMode=\"External\"/>\n");
+        return sb.ToString();
+    }
+
+    /// <summary>(relationship target or null for this document, bookmark or fragment); null = not a link.</summary>
+    (string? Target, string? Anchor)? LinkFor(string target)
+    {
+        if (_bookmarks.TryGetValue(target, out var bm)) return (null, bm);
+        if (!_doc.ForeignAnchors.TryGetValue(target, out var file)) return null;
+        if (_s.DocxLinksUseUrl)
+        {
+            var url = LinkUrls.Build(_s.LinkUrlPattern, target, file);
+            int hash = url.IndexOf('#');
+            return hash < 0 ? (url, null) : (url[..hash], url[(hash + 1)..]);
+        }
+        var docx = Path.GetFileNameWithoutExtension(file) + ".docx";
+        return (Uri.EscapeDataString(docx), LinkUrls.Bookmark(target));
+    }
+
+    string RelFor(string target)
+    {
+        var key = (_curRels == _fnRels ? "F" : "L") + target;
+        if (_relIds.TryGetValue(key, out var id)) return id;
+        id = "rId" + key[0] + (_curRels.Count + 1);
+        _curRels.Add((id, target));
+        _relIds[key] = id;
+        return id;
     }
 
     static void Text(ZipArchive zip, string name, string content)
@@ -291,24 +361,34 @@ public sealed class DocxWriter
             switch (r)
             {
                 case TextRun t:
-                    w.WriteStartElement("w", "r", W);
-                    if (t.CharStyle != null)
+                    WriteTextRun(w, t);
+                    break;
+
+                case AnchorRun a:
+                    if (_bookmarks.TryGetValue(a.Name, out var bm))
                     {
-                        w.WriteStartElement("w", "rPr", W);
-                        Val(w, "rStyle", _charIds[t.CharStyle]);
+                        var bid = (_bookmarkId++).ToString();
+                        w.WriteStartElement("w", "bookmarkStart", W);
+                        w.WriteAttributeString("w", "id", W, bid);
+                        w.WriteAttributeString("w", "name", W, bm);
+                        w.WriteEndElement();
+                        w.WriteStartElement("w", "bookmarkEnd", W);
+                        w.WriteAttributeString("w", "id", W, bid);
                         w.WriteEndElement();
                     }
-                    var parts = t.Text.Split('\t');
-                    for (int i = 0; i < parts.Length; i++)
+                    break;
+
+                case LinkRun l:
+                    var link = LinkFor(l.Target);
+                    if (link is { } lk)
                     {
-                        if (i > 0) w.WriteElementString("w", "tab", W, "");
-                        if (parts[i].Length == 0) continue;
-                        w.WriteStartElement("w", "t", W);
-                        w.WriteAttributeString("xml", "space", null, "preserve");
-                        w.WriteString(Clean(parts[i]));
-                        w.WriteEndElement();
+                        w.WriteStartElement("w", "hyperlink", W);
+                        if (lk.Target != null) w.WriteAttributeString("r", "id", R, RelFor(lk.Target));
+                        if (lk.Anchor != null) w.WriteAttributeString("w", "anchor", W, lk.Anchor);
+                        w.WriteAttributeString("w", "history", W, "1");
                     }
-                    w.WriteEndElement();
+                    foreach (var x in l.Content.OfType<TextRun>()) WriteTextRun(w, x);
+                    if (link != null) w.WriteEndElement();
                     break;
 
                 case FootnoteRun f:
@@ -336,6 +416,28 @@ public sealed class DocxWriter
                     break;
             }
         }
+    }
+
+    void WriteTextRun(XmlWriter w, TextRun t)
+    {
+        w.WriteStartElement("w", "r", W);
+        if (t.CharStyle != null)
+        {
+            w.WriteStartElement("w", "rPr", W);
+            Val(w, "rStyle", _charIds[t.CharStyle]);
+            w.WriteEndElement();
+        }
+        var parts = t.Text.Split('\t');
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (i > 0) w.WriteElementString("w", "tab", W, "");
+            if (parts[i].Length == 0) continue;
+            w.WriteStartElement("w", "t", W);
+            w.WriteAttributeString("xml", "space", null, "preserve");
+            w.WriteString(Clean(parts[i]));
+            w.WriteEndElement();
+        }
+        w.WriteEndElement();
     }
 
     static void Fld(XmlWriter w, string type)

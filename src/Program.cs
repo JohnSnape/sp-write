@@ -38,7 +38,7 @@ static class Program
                 var ds = Settings.ForDocument(text, args[1]);   // honours a .STYLESHEET first line
                 foreach (var e in ds.LoadErrors) Console.Error.WriteLine("settings: " + e);
                 if (ds.StylesheetPath != null) Console.WriteLine($"stylesheet {ds.StylesheetPath}");
-                var res = Exporter.Export(text, ds, args[2]);
+                var res = Exporter.Export(text, ds, args[2], null, args[1]);
                 foreach (var (line, msg) in res.Errors) Console.Error.WriteLine($"{args[1]}({line}): {msg}");
                 Console.WriteLine($"wrote {args[2]}");
                 return res.Errors.Any() ? 1 : 0;

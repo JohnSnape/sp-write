@@ -29,6 +29,34 @@ public sealed class IndexRun : Inline
     public IndexRun(string[] levels) { Levels = levels; }
 }
 
+/// <summary>A named link destination at this point: {anchor:PEN 230.010}. No visible text.</summary>
+public sealed class AnchorRun : Inline
+{
+    public string Name;
+    public AnchorRun(string name) { Name = name; }
+}
+
+/// <summary>Link text that jumps to an anchor: {link:230.020|PEN 230.020}.
+/// The anchor may be in this manuscript or in another one in the same folder.</summary>
+public sealed class LinkRun : Inline
+{
+    public List<Inline> Content;    // TextRuns only
+    public string Target;
+    public LinkRun(List<Inline> content, string target) { Content = content; Target = target; }
+    public string Text => string.Concat(Content.OfType<TextRun>().Select(t => t.Text));
+}
+
+public static class InlineText
+{
+    /// <summary>The visible text runs, links opened up (footnotes excluded).</summary>
+    public static IEnumerable<TextRun> TextRuns(IEnumerable<Inline> runs)
+    {
+        foreach (var r in runs)
+            if (r is TextRun t) yield return t;
+            else if (r is LinkRun l) foreach (var x in l.Content.OfType<TextRun>()) yield return x;
+    }
+}
+
 public abstract class Block
 {
     public int SourceLine;          // 1-based line in the manuscript
@@ -68,7 +96,7 @@ public sealed class Table : Block
             int longest = 1;
             foreach (var row in Rows)
                 if (c < row.Count)
-                    longest = Math.Max(longest, row[c].OfType<TextRun>().Sum(t => t.Text.Length));
+                    longest = Math.Max(longest, InlineText.TextRuns(row[c]).Sum(t => t.Text.Length));
             w[c] = Math.Pow(longest + 4, 0.8);
         }
         double sum = w.Sum();
@@ -127,6 +155,28 @@ public sealed class Manuscript
                 if (s is IndexRun ix) yield return ix;
     }
 
+    public IEnumerable<AnchorRun> Anchors()
+    {
+        foreach (var runs in AllRunLists())
+            foreach (var s in Walk(runs))
+                if (s is AnchorRun a) yield return a;
+    }
+
+    public IEnumerable<LinkRun> Links()
+    {
+        foreach (var runs in AllRunLists())
+            foreach (var s in Walk(runs))
+                if (s is LinkRun l) yield return l;
+    }
+
+    /// <summary>
+    /// Where each link target lives, filled in by LinkCheck: a target in this manuscript
+    /// is in LocalAnchors; one in another manuscript of the folder maps to that file's path.
+    /// A target in neither is exported as plain text.
+    /// </summary>
+    public HashSet<string> LocalAnchors = new(StringComparer.Ordinal);
+    public Dictionary<string, string> ForeignAnchors = new(StringComparer.Ordinal);
+
     IEnumerable<List<Inline>> AllRunLists()
     {
         foreach (var b in Blocks)
@@ -145,6 +195,8 @@ public sealed class Manuscript
             yield return r;
             if (r is FootnoteRun f)
                 foreach (var x in Walk(f.Content)) yield return x;
+            else if (r is LinkRun l)
+                foreach (var x in Walk(l.Content)) yield return x;
         }
     }
 }

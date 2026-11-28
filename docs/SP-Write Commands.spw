@@ -68,9 +68,25 @@ Type | You get | Style | Key
 `{green:text}` | {green:text} | green text | Ctrl+Shift+N
 `[^Footnote text.]` | a numbered footnote | footnote | Ctrl+Shift+F
 `[#Topic; subtopic]` | an index entry (no visible text) |  | Ctrl+Shift+X
+`{anchor:PEN 230.010}` | a link destination (no visible text) |  | Ctrl+Shift+A
+`{link:230.020|PEN 230.020}` | 230.020 as a link |  | Ctrl+Shift+J
 .END
 .P1 A marker only counts when it touches a word: `2 * 3 * 4` stays as typed. Inside {red:a colored style} the colored style wins over bold and italic, because InDesign gives each run of text one character style.
 .P1 Add your own character styles to the settings file as `@name | char | style name | key | description`; they are written `{name:text}`.
+.H2 Links
+.P1 `{anchor:NAME}` marks a place a link can jump to; it prints nothing. `{link:text|NAME}` prints the text as a link to the anchor NAME. Anchor names are whatever you choose, spaces and dots included, and each one may be used only once in a manuscript:
+.CODE
+.SEC {anchor:PEN 230.010}{secno:§ 230.010.} As provided in Section {link:230.020|PEN 230.020} and in
+Section {link:1930.010|HSC 1930.010} of the Health and Safety Code ...
+.END
+.P1 The display text may hold text styles and the usual escapes; the target is everything after the last bar. A link's target can be an anchor in the same manuscript or in any other .spw file in the same folder, so a set of books can cite one another. A link whose target is found nowhere gets a red dot, and is exported as plain text.
+.P1 **InDesign.** Each anchor becomes a hyperlink text destination with the anchor's name, and each link a hyperlink to it. A link into another manuscript becomes a hyperlink to a web address, built from the `@linkurl` setting:
+.CODE
+https://federaldeskbook.com/california-recodified/codes/{code-slug}/ch-{chapter}.html#s-{section}
+.END
+.P1 In the address, \{name\} is the whole anchor name, \{code\} the part before its first space, \{section\} the part after it, \{chapter\} the section up to its first dot, \{code-slug\} the target manuscript's file name in lower case with dashes (Health and Safety Code.spw gives health-and-safety-code), \{file\} that file name, and \{bookmark\} the Word bookmark name. Once several stories are placed into one InDesign document, the InDesign script link-anchors.jsx, which comes beside SP-Write.exe, re-points those links at the text destinations by name.
+.P1 **Word.** Anchors become bookmarks; Word names allow no spaces or dots, so `PEN 230.010` becomes `PEN_230_010`. A link into another manuscript goes to that manuscript's Word file beside this one (`Health and Safety Code.docx` at bookmark `HSC_1930_010`), or to the `@linkurl` address when the `@linkdocx` setting is `url`.
+.P1 Both settings are `option` lines in the command settings or a stylesheet, such as `@linkdocx | option | url`.
 .H2 Typing the marker characters themselves
 .TABLE
 Type | To get

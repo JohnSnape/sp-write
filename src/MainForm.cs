@@ -236,6 +236,7 @@ public sealed class MainForm : Form
     {
         CheckStylesheet();
         _parse = new Parser(_settings).Parse(_ed.Text);
+        LinkCheck.Apply(_parse, _path);
         var lines = _parse.Lines;
         int n = Math.Min(lines.Length, _ed.Lines.Count);
 
@@ -344,11 +345,12 @@ public sealed class MainForm : Form
             if (b is Paragraph p)
                 foreach (var r in p.Runs)
                     if (r is TextRun t) count += WordRx.Matches(t.Text).Count;
+                    else if (r is LinkRun lr) count += WordRx.Matches(lr.Text).Count;
                     else if (r is FootnoteRun f)
                         foreach (var x in f.Content.OfType<TextRun>()) count += WordRx.Matches(x.Text).Count;
             if (b is Table tb)
                 foreach (var row in tb.Rows) foreach (var cell in row)
-                    foreach (var x in cell.OfType<TextRun>()) count += WordRx.Matches(x.Text).Count;
+                    foreach (var x in InlineText.TextRuns(cell)) count += WordRx.Matches(x.Text).Count;
         }
         _wordsCache = count;
         return count;
@@ -460,7 +462,7 @@ public sealed class MainForm : Form
                 if (group != null) _insertMenu.DropDownItems.Add(new ToolStripSeparator());
                 group = c.Group;
             }
-            if (c.Kind == CmdKind.Role && !IsInsertableRole(c.Name)) continue;
+            if (c.Kind == CmdKind.Option || (c.Kind == CmdKind.Role && !IsInsertableRole(c.Name))) continue;
             var label = c.Kind switch
             {
                 CmdKind.Role => RoleLabel(c),
@@ -476,7 +478,7 @@ public sealed class MainForm : Form
     static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
     static bool IsInsertableRole(string name) =>
-        name is "@bold" or "@italic" or "@bolditalic" or "@code" or "@footnote" or "@index";
+        name is "@bold" or "@italic" or "@bolditalic" or "@code" or "@footnote" or "@index" or "@anchor" or "@link";
 
     static string RoleLabel(CommandDef c) => c.Name switch
     {
@@ -486,6 +488,8 @@ public sealed class MainForm : Form
         "@code" => "Code in a Sentence\t`text`",
         "@footnote" => "Footnote\t[^text]",
         "@index" => "Index Entry\t[#entry]",
+        "@anchor" => "Link Anchor\t{anchor:NAME}",
+        "@link" => "Link to an Anchor\t{link:text|NAME}",
         _ => c.Name,
     };
 
@@ -552,6 +556,8 @@ public sealed class MainForm : Form
                         case "@bolditalic": WrapInline("***", "***"); break;
                         case "@code": WrapInline("`", "`"); break;
                         case "@footnote": WrapInline("[^", "]"); break;
+                        case "@anchor": WrapInline("{anchor:", "}"); break;
+                        case "@link": InsertLink(); break;
                         case "@index":
                             var sel = _ed.SelectedText;
                             if (sel.Length > 0 && !sel.Contains('\n'))
@@ -680,6 +686,22 @@ public sealed class MainForm : Form
             }
             else _ed.InsertText(line.Position, ".# ");
         }
+    }
+
+    /// <summary>{link:selected text|} with the caret where the target name goes;
+    /// with nothing selected, {link:|} with the caret on the text.</summary>
+    void InsertLink()
+    {
+        int s = _ed.SelectionStart, e = _ed.SelectionEnd;
+        var sel = _ed.SelectedText;
+        if (s == e || sel.Contains('\n'))
+        {
+            _ed.InsertText(e, "{link:|}");
+            _ed.GotoPosition(e + 6);
+            return;
+        }
+        _ed.ReplaceSelection("{link:" + sel + "|}");
+        _ed.GotoPosition(s + 6 + sel.Length + 1);
     }
 
     void WrapInline(string open, string close)
@@ -852,7 +874,7 @@ public sealed class MainForm : Form
         }
         try
         {
-            var res = Exporter.Export(_ed.Text, _settings, target, fmt);
+            var res = Exporter.Export(_ed.Text, _settings, target, fmt, _path);
             _exportPath = target; _exportFormat = fmt;
             int n = res.Errors.Count();
             _stMsg.Text = $"Exported {Path.GetFileName(target)}" + (n > 0 ? $" with {n} problem{(n == 1 ? "" : "s")} (F8)" : "");
@@ -1026,6 +1048,9 @@ public sealed class MainForm : Form
         Case("comment off", ".# x", 0, 0, () => InsertCommand(C(".#")), "x");
         Case("page break goes above", "Title", 2, 2, () => InsertCommand(C(".PB")), ".PB" + N + "Title");
         Case("END on its own line", "last", 4, 4, () => InsertCommand(C(".END")), "last" + N + ".END");
+        Case("anchor wraps selection", "PEN 1.010", 0, 9, () => InsertCommand(C("@anchor")), "{anchor:PEN 1.010}");
+        Case("link around selection, caret at the target", "see 1.010 now", 4, 9, () => InsertCommand(C("@link")), "see {link:1.010|} now", 16);
+        Case("link with no selection, caret on the text", "x", 1, 1, () => InsertCommand(C("@link")), "x{link:|}", 7);
 
         // undo restores in one step
         _ed.Text = "a" + N + "b"; _ed.EmptyUndoBuffer();
@@ -1090,6 +1115,37 @@ public sealed class MainForm : Form
         Reparse();
         Check("no stylesheet: own settings again", _settings.StylesheetPath == null && _settings.Find(".ART") == null);
         Directory.Delete(sheetDir, true);
+
+        // anchors and links: no unknown-style problem, the gutter marks anchors, a link
+        // finds its target here or in another manuscript of the folder, and a missing one
+        // is a problem on its line
+        var linkDir = Path.Combine(Path.GetTempPath(), "spw-selftest-links");
+        Directory.CreateDirectory(linkDir);
+        File.WriteAllText(Path.Combine(linkDir, "Other Code.spw"), ".P {anchor:OTH 5.010}Five." + N);
+        savedPath = _path;
+        _path = Path.Combine(linkDir, "This Code.spw");
+        _ed.Text = ".H1 {anchor:THS 1.010}One" + N +
+                   "See {link:1.010|THS 1.010} and {link:**5.010**|OTH 5.010}." + N +
+                   ".TABLE" + N + "A | {link:1.010|THS 1.010}" + N + ".END" + N +
+                   "Gone: {link:9.990|THS 9.990}.";
+        Reparse();
+        var li = _parse!.Lines;
+        Check("anchor line is clean and marked in the style column", li[0].Error == null && li[0].Label == "⚓ " + C(".H1").Style, li[0].Label + " / " + li[0].Error);
+        Check("links to this and another manuscript are clean", li[1].Error == null, li[1].Error ?? "");
+        Check("a link's | does not split a table cell", li[3].Error == null && _parse.Doc.Blocks.OfType<Table>().Single().Rows[0].Count == 2);
+        Check("a link to a missing anchor is a problem", li[5].Error?.Contains("THS 9.990") == true, li[5].Error ?? "(none)");
+        Check("the other manuscript's anchor is found by file",
+            _parse.Doc.ForeignAnchors.TryGetValue("OTH 5.010", out var of) && Path.GetFileName(of) == "Other Code.spw");
+        _ed.Text = "{anchor:A}{anchor:A}";
+        Reparse();
+        Check("an anchor named twice is a problem", _parse.Lines[0].Error?.Contains("already") == true, _parse.Lines[0].Error ?? "(none)");
+        _path = savedPath;
+        _ed.Text = "";
+        Reparse();
+        Directory.Delete(linkDir, true);
+        Check("bookmark names", LinkUrls.Bookmark("PEN 230.010") == "PEN_230_010" && LinkUrls.Bookmark("1.2") == "A_1_2");
+        Check("link address", LinkUrls.Build(LinkUrls.DefaultPattern, "HSC 1930.010", @"x\Health and Safety Code.spw") ==
+            "https://federaldeskbook.com/california-recodified/codes/health-and-safety-code/ch-1930.html#s-1930.010");
 
         // every hotkey parses, and no two menu items share one
         var seen = new Dictionary<Keys, string>();

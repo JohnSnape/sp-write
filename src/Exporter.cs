@@ -20,15 +20,18 @@ public static class Exporter
     };
 
     /// <summary>Parses and writes. Returns the parse result so callers can show problems.</summary>
-    public static ParseResult Export(string text, Settings s, string outPath, ExportFormat? format = null)
+    /// <param name="sourcePath">the manuscript file; its folder is searched for link targets</param>
+    public static ParseResult Export(string text, Settings s, string outPath, ExportFormat? format = null, string? sourcePath = null)
     {
         var res = new Parser(s).Parse(text);
+        LinkCheck.Apply(res, sourcePath);
         var fmt = format ?? FromExtension(outPath);
         var tmp = outPath + ".tmp";
+        var tag = Path.GetFileNameWithoutExtension(sourcePath ?? outPath);
         switch (fmt)
         {
-            case ExportFormat.Icml: new InDesignWriter(res.Doc, s).WriteIcml(tmp); break;
-            case ExportFormat.Idml: new InDesignWriter(res.Doc, s).WriteIdml(tmp); break;
+            case ExportFormat.Icml: new InDesignWriter(res.Doc, s) { LinkTag = tag }.WriteIcml(tmp); break;
+            case ExportFormat.Idml: new InDesignWriter(res.Doc, s) { LinkTag = tag }.WriteIdml(tmp); break;
             case ExportFormat.Docx: new DocxWriter(res.Doc, s).Write(tmp); break;
         }
         // Replace only once the new file is complete, so a failed export never

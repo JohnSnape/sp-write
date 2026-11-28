@@ -41,6 +41,7 @@ if (-not $SkipPdf) {
 Copy-Item "$docs\SP-Write Commands.pdf" $out
 Copy-Item "$root\LICENSE" "$out\LICENSE.txt"
 Copy-Item "$root\THIRD-PARTY-NOTICES.txt" $out
+Copy-Item "$root\tools\link-anchors.jsx" $out   # joins links between stories placed in one InDesign document
 
 $zip = "$root\dist\SP-Write-$ver-win-x64.zip"
 if (Test-Path $zip) { Remove-Item $zip }
