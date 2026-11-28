@@ -29,6 +29,7 @@ Command | Meaning
 - **Real InDesign structure:** paragraph and character styles, footnotes, tables with header rows, index entries, page breaks, and colored text styles.
 - **Your style names.** Commands map to the style names in your template through a plain settings file (Tools > Edit Commands and Style Names). Add your own paragraph commands and character styles there.
 - **Plain-text files.** Manuscripts are UTF-8 text with the `.spw` extension. Tools > Open .spw Files with SP-Write makes a double-click open them in SP-Write (current user only, no admin rights needed).
+- **Stylesheets per project.** A first line of `.STYLESHEET CA.ss` makes the manuscript use that file's commands and style names, so each kind of book can have its own set. See [Stylesheets](#stylesheets).
 - **Links between manuscripts.** `{anchor:PEN 230.010}` marks a destination and `{link:230.020|PEN 230.020}` links to one, in the same manuscript or in any other `.spw` file in the same folder. They export as InDesign hyperlinks and Word bookmarks and hyperlinks; a link whose target can't be found gets a red dot.
 - **Imports older manuscripts** written with Markdown-style conventions (```` ``` ```` fences, `**bold**`, `#` headings, `- ` bullets, `|` tables).
 
@@ -44,6 +45,12 @@ The full list of commands is in **[SP-Write Commands.pdf](docs/SP-Write%20Comman
 **IDML** (File > Export As) builds a whole document with letter-size pages and threaded frames, for when there's no template. It includes a few spare pages at the end, because InDesign doesn't add pages for overset text when it opens an IDML. They disappear once Smart Text Reflow runs on an edit, or you can delete them.
 
 **DOCX** gives a Word document with the same named styles, real footnotes, numbered and bulleted lists, tables and index (XE) fields.
+
+## Stylesheets
+
+A stylesheet is a command file kept with a project. Make the manuscript's first line `.STYLESHEET CA.ss` (`.STYLESET` works too; blank lines and `.#` comments may come before it), and the editor, the Insert menu and every export use that file's commands instead of your own settings. SP-Write looks for the file beside the manuscript, then in `%APPDATA%\SP-Write\Stylesheets` (or a `Stylesheets` folder beside the exe for a portable copy). The file uses the same lines as the command settings and only has to list what it adds or renames; the standard commands are always there.
+
+**State law books.** Ready-made stylesheets for the statutes of eleven states (CA, FL, IL, IN, LA, MI, NV, NY, PA, SC, TX), a converter that turns the federaldeskbook.com state downloads into `.spw` manuscripts, and sample manuscripts are in **[law-book-tools/sp-write](https://github.com/JohnSnape/law-book-tools/tree/main/sp-write)**.
 
 ## Links
 
