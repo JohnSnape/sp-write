@@ -1,0 +1,36 @@
+.# SP-Write test manuscript: every command at least once.
+.H1 Opening a File
+.P1 Before a program can read a file, it has to ask ProDOS to open it. The **OPEN** call takes a *pathname* and a buffer address, and hands back a reference number that every later call uses.[^The reference number is a single byte, from 1 to 8.][#ProDOS; OPEN call]
+The buffer must start on a page boundary. Use `JSR MLI` to make the call, and check ***both*** flags.
+.H2 The Parameter List
+Text can be {red:red}, {blue:blue} or {green:green **with bold inside**}. A literal \*star\*, a \[bracket\] and a \{brace\}.
+.BL First bullet item
+.BL Second bullet item with *italic*
+.NL Numbered one
+.NL Numbered two
+.H3 A Listing
+.CODE
+         JSR MLI         ;call ProDOS
+         DFB $C8         ;OPEN
+         DA  PARMS
+
+**LOOP     LDA #$00**
+	TAB	INDENTED
+.END
+.H4 Notes
+.BQ A block quotation, set off from the text.
+.NOTE A note or callout paragraph.
+.FIG diskmap.png Figure 3-1: The disk map
+.TABLE
+Command | Meaning
+`.H1` | Main heading
+`.CODE` | Program listing
+.END
+.BOX
+A sidebar paragraph inside a box.
+.H4 A heading inside the box
+.END
+.PB
+.H1
+Second Chapter Heading On Its Own Line
+Final body paragraph with an index entry[#Apple II].

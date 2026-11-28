@@ -1,0 +1,7 @@
+.H1 A Chapter With Problems
+.XYZ This command does not exist.
+A body line with a {purple:style that is not defined}.
+A footnote that never closes[^ oops
+.END
+.CODE
+   LDA #$00

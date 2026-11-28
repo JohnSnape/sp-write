@@ -1,0 +1,10 @@
+bin/
+obj/
+dist/
+tests/out/
+*.user
+*.tmp
+*.saving
+docs/ref-*.png
+docs/SP-Write Commands.docx
+docs/*.word.pdf

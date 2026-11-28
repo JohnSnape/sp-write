@@ -1,0 +1,97 @@
+.H1 SP-Write Command Reference
+.P1 SP-Write manuscripts are plain text. You type; the commands at the start of each line say which paragraph style the line becomes in InDesign or Word. Style names below are the ones in your command settings; change them with Tools > Edit Commands and Style Names, then rebuild this reference with SP-Write --reference.
+.H2 How a manuscript works
+.BL Every line is one paragraph. Let long lines wrap on screen; press Enter only to end a paragraph.
+.BL A line with no command is a **body** paragraph.
+.BL A command starts at the very beginning of the line, followed by a space and the text: `.H1 Opening a File`
+.BL A paragraph command alone on its line styles the next line instead.
+.BL Blank lines are ignored, so use them freely to space out your work.
+.BL The left margin shows each paragraph's line number and the style it will get. A red dot marks a problem: F8 jumps to the next one and the status bar says what is wrong.
+.BL The Insert menu lists every command with its key. With text selected, a paragraph key applies to every selected line, and a text-style key wraps the selection.
+.H2 Paragraph commands
+.TABLE
+Command | Style | Key | Use
+`.H1` | h1 | Ctrl+1 | Main heading
+`.H2` | h2 | Ctrl+2 | Subheading
+`.H3` | h3 | Ctrl+3 | Minor heading
+`.H4` | h4 | Ctrl+4 | Smallest heading
+`.P` | body | Ctrl+0 | Body paragraph (a line with no command is body too)
+`.P1` | body first | Ctrl+9 | First paragraph after a heading
+`.FH` | figure header | Ctrl+Shift+H | Figure header, such as Figure 3-1: The disk map
+`.BL` | bullet | Ctrl+L | Bulleted list item
+`.NL` | numbered | Ctrl+Shift+L | Numbered list item
+`.BQ` | quote | Ctrl+Q | Block quotation
+`.NOTE` | note | Ctrl+Shift+O | Note or callout
+.END
+.H2 Blocks
+.P1 A block starts with its command on a line of its own and runs to a line holding only `.END`.
+.TABLE
+Command | Style | Key | Use
+`.CODE` | code | Ctrl+Shift+K | Program listing, kept exactly as typed; ends with .END
+`.TABLE` | table text | Ctrl+Shift+T | Table: cells split by \| , first row is the header; ends with .END
+`.BOX` | sidebar | Ctrl+Shift+B | Sidebar: plain lines inside take this style; ends with .END
+`.END` |  | Ctrl+Shift+E | Ends a .CODE, .TABLE or .BOX block
+.END
+.P1 Inside `.CODE` every line is kept exactly as typed, blank lines and tabs included. Only **bold** works there, to mark what the reader types: `**LDA #$00**`.
+.P1 A table row is its cells separated by \|. The first row is the header (style **table header**); write `.TABLE nohead` for a table without one. Text styles work inside cells.
+.CODE
+.TABLE
+Command | Meaning
+.H1     | Main heading
+.CODE   | Program listing
+\.END
+.END
+.P1 To show a line reading `.END` inside a listing, type it as `\.END` so it does not close the block.
+.H2 Layout
+.TABLE
+Command | Key | Use
+`.FIG` | Ctrl+Shift+G | Figure:  .FIG filename Figure header text
+`.PB` | Ctrl+Enter | Start the next paragraph on a new page
+`.#` | Ctrl+Shift+3 | Comment: the line is never exported
+.END
+.P1 `.FIG diskmap.png Figure 3-1: The disk map` makes a **figure header** paragraph from the text and, after it, a placeholder line naming the picture, ready for you to place the image in InDesign.
+.H2 Text styles
+.TABLE
+Type | You get | Style | Key
+`**bold**` | **bold** | bold | Ctrl+B
+`*italic*` | *italic* | italic | Ctrl+I
+`***bold italic***` | ***bold italic*** | bold italic | Ctrl+Shift+I
+\`code\` | `code` | inline code | Ctrl+K
+`{red:text}` | {red:text} | red text | Ctrl+Shift+R
+`{blue:text}` | {blue:text} | blue text | Ctrl+Shift+U
+`{green:text}` | {green:text} | green text | Ctrl+Shift+N
+`[^Footnote text.]` | a numbered footnote | footnote | Ctrl+Shift+F
+`[#Topic; subtopic]` | an index entry (no visible text) |  | Ctrl+Shift+X
+.END
+.P1 A marker only counts when it touches a word: `2 * 3 * 4` stays as typed. Inside {red:a colored style} the colored style wins over bold and italic, because InDesign gives each run of text one character style.
+.P1 Add your own character styles to the settings file as `@name | char | style name | key | description`; they are written `{name:text}`.
+.H2 Typing the marker characters themselves
+.TABLE
+Type | To get
+`\*` | \*
+\\\` | \`
+`\[` | \[
+`\]` | \]
+`\|` | \|
+`\{` | \{
+`\}` | \}
+`\\` | \\
+`\.` at the start of a line | a paragraph that begins with a dot
+.END
+.H2 Into InDesign
+.NL Save the manuscript, then press **Ctrl+E**. SP-Write writes an .icml story file beside it with the same name.
+.NL Open your InDesign template and choose **File > Place**, pick the .icml file, then hold **Shift** and click in the first text frame. The whole story flows in and InDesign adds the pages it needs.
+.NL Styles are matched by name. Your template's styles win; any style the template lacks is added with SP-Write's plain defaults so you can spot and define it.
+.NL Later edits: change the manuscript, press Ctrl+E again, and update the story in InDesign's Links panel. Text changes belong in SP-Write, because updating the link replaces the placed text.
+.P1 File > Export As also writes an .idml document (pages and threaded frames already set up, for when you have no template) and a Word .docx (real footnotes, lists, tables and index fields).
+.H2 Keys
+.TABLE nohead
+Ctrl+E | Export to InDesign (ICML) beside the manuscript
+F7 | Check the document for problems
+F8 | Go to the next problem
+Ctrl+F, F3 | Find and replace, find next
+Ctrl+G | Go to a line number
+Ctrl+N, Ctrl+O, Ctrl+S | New, open, save
+F1 | This reference
+.END
+.P1 Manuscripts save as plain UTF-8 text with the .spw extension. Tools > Open .spw Files with SP-Write makes a double-click open them here; Notepad can still read them.
