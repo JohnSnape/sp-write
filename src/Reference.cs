@@ -76,6 +76,11 @@ public static class Reference
         L(".END");
         L($".P1 `.FIG diskmap.png Figure 3-1: The disk map` makes a **{E(Style(".FIG", "figure header"))}** paragraph from the text and, after it, a placeholder line naming the picture, ready for you to place the image in InDesign.");
 
+        L(".H2 Stylesheets");
+        L(".P1 A stylesheet is a command file kept with a project, so each kind of book can have its own commands and style names. Make the manuscript's first line `.STYLESHEET CA.ss` (`.STYLESET` works too) and the editor, the Insert menu and every export use that file's commands instead of your own settings. Blank lines and `.#` comments may come before it.");
+        L($".P1 SP-Write looks for the file beside the manuscript first, then in the shared Stylesheets folder ({E(@"%APPDATA%\SP-Write\Stylesheets")}, or a Stylesheets folder beside SP-Write.exe for a portable copy). A name without an extension also finds the .ss file, so `.STYLESHEET CA` works. The file uses the same lines as the command settings, and it only has to list the commands it adds or renames; the standard commands are always there.");
+        L(".P1 With a stylesheet in use, Tools > Edit Commands and Style Names opens the stylesheet instead of your settings. Insert > .STYLESHEET picks a file and writes the first line for you.");
+
         L(".H2 Text styles");
         L(".TABLE");
         L("Type | You get | Style | Key");

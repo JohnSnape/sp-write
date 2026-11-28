@@ -65,13 +65,131 @@ public sealed class Settings
         {
             text = DefaultText;   // read-only folder etc.: run on the built-in set
         }
-        var s = Parse(text);
-        // A command the built-in set has but the file lacks (a file from an older
-        // version) is added, next to its menu group, so new commands reach everyone.
+        return WithDefaults(Parse(text));
+    }
+
+    /// <summary>
+    /// A command the built-in set has but the file lacks (a file from an older version,
+    /// or a stylesheet that only lists its own commands) is added next to its menu group,
+    /// so every manuscript keeps the basics.
+    /// </summary>
+    static Settings WithDefaults(Settings s)
+    {
         var defaults = Parse(DefaultText);
         foreach (var d in defaults.Commands)
             if (s.Find(d.Name) == null)
                 s.Insert(d);
+        return s;
+    }
+
+    // ============================================================== stylesheets
+    //
+    // A manuscript whose first line is   .STYLESHEET CA.ss   (or .STYLESET CA.ss) uses
+    // the commands in that file instead of the user's own settings. A stylesheet is a
+    // command file in the same format; it only needs the commands it adds or renames.
+
+    /// <summary>The stylesheet name as written on the manuscript's .STYLESHEET line.</summary>
+    public string? StylesheetName { get; private set; }
+    /// <summary>The file it was read from; null when there is none or it was not found.</summary>
+    public string? StylesheetPath { get; private set; }
+    public string? StylesheetError { get; private set; }
+
+    static readonly System.Text.RegularExpressions.Regex SheetLine = new(
+        @"^\.(?:STYLESHEET|STYLESET)(?=\s|$)[ \t]*(.*)$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    public static bool IsStylesheetCommand(string token) =>
+        token.Equals(".STYLESHEET", StringComparison.OrdinalIgnoreCase) ||
+        token.Equals(".STYLESET", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Index of the line a .STYLESHEET may sit on: the first one that is not blank or a .# comment.</summary>
+    public static int FirstContentLine(IReadOnlyList<string> lines)
+    {
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var l = lines[i].Trim();
+            if (l.Length == 0 || l.StartsWith(".#")) continue;
+            return i;
+        }
+        return -1;
+    }
+
+    /// <summary>The file named by the manuscript's .STYLESHEET line, or null if it has none.</summary>
+    public static string? StylesheetOf(string text)
+    {
+        // only the top of the file matters; avoid splitting a whole book every keystroke
+        var head = text.Length > 4000 ? text[..4000] : text;
+        var lines = head.Replace("\r\n", "\n").Split('\n');
+        int first = FirstContentLine(lines);
+        if (first < 0) return null;
+        var m = SheetLine.Match(lines[first].TrimEnd('\r'));
+        if (!m.Success) return null;
+        var name = m.Groups[1].Value.Trim().Trim('"');
+        return name;
+    }
+
+    /// <summary>Folder for shared stylesheets, beside the command settings file.</summary>
+    public static string StylesheetFolder =>
+        Path.Combine(Path.GetDirectoryName(DefaultPath)!, "Stylesheets");
+
+    /// <summary>
+    /// Looks beside the manuscript first, then in the shared Stylesheets folder.
+    /// "CA" also finds CA.ss.
+    /// </summary>
+    public static string? FindStylesheet(string name, string? manuscriptPath)
+    {
+        if (name.Length == 0) return null;
+        var names = Path.HasExtension(name) ? new[] { name } : new[] { name, name + ".ss" };
+        var dirs = new List<string>();
+        if (Path.IsPathRooted(name)) dirs.Add("");
+        else
+        {
+            if (manuscriptPath != null) dirs.Add(Path.GetDirectoryName(Path.GetFullPath(manuscriptPath))!);
+            dirs.Add(StylesheetFolder);
+        }
+        foreach (var d in dirs)
+            foreach (var n in names)
+            {
+                var p = d.Length == 0 ? n : Path.Combine(d, n);
+                if (File.Exists(p)) return Path.GetFullPath(p);
+            }
+        return null;
+    }
+
+    /// <summary>The command set a manuscript asks for: its stylesheet, or the user's settings.</summary>
+    public static Settings ForDocument(string text, string? manuscriptPath)
+    {
+        var name = StylesheetOf(text);
+        if (name == null) return Load();
+        if (name.Length == 0)
+        {
+            var e = Load();
+            e.StylesheetName = name;
+            e.StylesheetError = ".STYLESHEET needs a file name, such as .STYLESHEET CA.ss";
+            return e;
+        }
+        var path = FindStylesheet(name, manuscriptPath);
+        if (path == null)
+        {
+            var e = Load();
+            e.StylesheetName = name;
+            e.StylesheetError = $"stylesheet {name} not found beside the manuscript or in {StylesheetFolder}";
+            return e;
+        }
+        Settings s;
+        try { s = Parse(File.ReadAllText(path)); }
+        catch (Exception ex)
+        {
+            var e = Load();
+            e.StylesheetName = name;
+            e.StylesheetError = $"could not read stylesheet {name}: {ex.Message}";
+            return e;
+        }
+        for (int i = 0; i < s.LoadErrors.Count; i++)
+            s.LoadErrors[i] = Path.GetFileName(path) + ": " + s.LoadErrors[i];
+        s = WithDefaults(s);
+        s.StylesheetName = name;
+        s.StylesheetPath = path;
         return s;
     }
 
@@ -173,6 +291,7 @@ public sealed class Settings
 .FIG   | special | figure header  | Ctrl+Shift+G | Figure:  .FIG filename Figure header text
 .PB    | special |                | Ctrl+Enter   | Start the next paragraph on a new page
 .#     | special |                | Ctrl+Shift+3 | Comment: the line is never exported
+.STYLESHEET | special |           |              | Use a stylesheet's commands: .STYLESHEET CA.ss as the first line
 
 ## Text styles
 @bold       | role | bold         | Ctrl+B       | **bold**

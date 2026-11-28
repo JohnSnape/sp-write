@@ -49,8 +49,13 @@ Command | Key | Use
 `.FIG` | Ctrl+Shift+G | Figure:  .FIG filename Figure header text
 `.PB` | Ctrl+Enter | Start the next paragraph on a new page
 `.#` | Ctrl+Shift+3 | Comment: the line is never exported
+`.STYLESHEET` |  | Use a stylesheet's commands: .STYLESHEET CA.ss as the first line
 .END
 .P1 `.FIG diskmap.png Figure 3-1: The disk map` makes a **figure header** paragraph from the text and, after it, a placeholder line naming the picture, ready for you to place the image in InDesign.
+.H2 Stylesheets
+.P1 A stylesheet is a command file kept with a project, so each kind of book can have its own commands and style names. Make the manuscript's first line `.STYLESHEET CA.ss` (`.STYLESET` works too) and the editor, the Insert menu and every export use that file's commands instead of your own settings. Blank lines and `.#` comments may come before it.
+.P1 SP-Write looks for the file beside the manuscript first, then in the shared Stylesheets folder (%APPDATA%\\SP-Write\\Stylesheets, or a Stylesheets folder beside SP-Write.exe for a portable copy). A name without an extension also finds the .ss file, so `.STYLESHEET CA` works. The file uses the same lines as the command settings, and it only has to list the commands it adds or renames; the standard commands are always there.
+.P1 With a stylesheet in use, Tools > Edit Commands and Style Names opens the stylesheet instead of your settings. Insert > .STYLESHEET picks a file and writes the first line for you.
 .H2 Text styles
 .TABLE
 Type | You get | Style | Key

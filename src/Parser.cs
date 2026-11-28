@@ -55,6 +55,7 @@ public sealed class Parser
         var stack = new Stack<Frame>();
         CommandDef? pending = null;     // a para command given alone on its line
         bool pendingBreak = false;
+        int sheetLine = Settings.FirstContentLine(lines);   // where .STYLESHEET may go
 
         void Add(Block b)
         {
@@ -138,6 +139,18 @@ public sealed class Parser
                 {
                     info.Kind = LineKind.Comment; info.Label = "comment";
                     info.Highlights.Clear();
+                    continue;
+                }
+
+                if (Settings.IsStylesheetCommand(token))
+                {
+                    info.Kind = LineKind.Command;
+                    info.Label = "stylesheet";
+                    info.Heading = true;
+                    if (i != sheetLine) info.Error = $"{token} must be the first line of the manuscript";
+                    else if (rest.Trim().Length == 0) info.Error = $"{token} needs a file name, such as {token} CA.ss";
+                    else if (_s.StylesheetError != null) info.Error = _s.StylesheetError;
+                    if (info.Error != null) info.Kind = LineKind.Error;
                     continue;
                 }
 

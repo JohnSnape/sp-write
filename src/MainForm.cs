@@ -176,8 +176,65 @@ public sealed class MainForm : Form
 
     // ================================================================== parsing
 
+    string _sheetKey = "";
+
+    /// <summary>
+    /// Switches the command set when the manuscript's .STYLESHEET line (or the folder it
+    /// is saved in) points at a different file. Cheap: reads only the top of the text.
+    /// </summary>
+    void CheckStylesheet()
+    {
+        var name = Settings.StylesheetOf(_ed.Text);
+        var key = name == null ? "" : name + "|" + (Settings.FindStylesheet(name, _path) ?? "?");
+        if (key == _sheetKey) return;
+        _sheetKey = key;
+        _settings = Settings.ForDocument(_ed.Text, _path);
+        BuildInsertMenu();
+        _labels = Array.Empty<string>();
+        ApplyMarginWidths();
+        _stMsg.Text = _settings.LoadErrors.Count > 0 ? "Command settings: " + _settings.LoadErrors[0]
+            : _settings.StylesheetPath != null ? $"Using stylesheet {Path.GetFileName(_settings.StylesheetPath)} ({_settings.Commands.Count} commands)"
+            : _settings.StylesheetError ?? "Using your own command settings";
+    }
+
+    void ChooseStylesheet()
+    {
+        var folder = _path != null ? Path.GetDirectoryName(_path)! : Settings.StylesheetFolder;
+        using var d = new OpenFileDialog
+        {
+            Title = "Choose a stylesheet",
+            Filter = "SP-Write stylesheets (*.ss)|*.ss|Command files (*.txt)|*.txt|All files (*.*)|*.*",
+            InitialDirectory = folder,
+        };
+        if (d.ShowDialog(this) != DialogResult.OK) return;
+        SetStylesheetLine(d.FileName);
+    }
+
+    /// <summary>Writes (or replaces) the .STYLESHEET first line. Used by the menu and the self-test.</summary>
+    void SetStylesheetLine(string file)
+    {
+        // a sheet beside the manuscript or in the shared folder is named by file name only,
+        // so the manuscript keeps working when the folder moves
+        var dir = Path.GetDirectoryName(Path.GetFullPath(file))!;
+        bool near = (_path != null && string.Equals(dir, Path.GetDirectoryName(_path), StringComparison.OrdinalIgnoreCase))
+                    || string.Equals(dir, Settings.StylesheetFolder, StringComparison.OrdinalIgnoreCase);
+        var line = ".STYLESHEET " + (near ? Path.GetFileName(file) : Path.GetFullPath(file));
+        var lines = Enumerable.Range(0, _ed.Lines.Count).Select(i => _ed.Lines[i].Text.TrimEnd('\r', '\n')).ToList();
+        int first = Settings.FirstContentLine(lines);
+        if (first >= 0 && Settings.StylesheetOf(_ed.Text) != null)
+        {
+            var l = _ed.Lines[first];
+            int end = l.Position + l.Text.TrimEnd('\r', '\n').Length;
+            _ed.TargetStart = l.Position; _ed.TargetEnd = end;
+            _ed.ReplaceTarget(line);
+        }
+        else _ed.InsertText(0, line + "\r\n");
+        Reparse();
+    }
+
     void Reparse()
     {
+        CheckStylesheet();
         _parse = new Parser(_settings).Parse(_ed.Text);
         var lines = _parse.Lines;
         int n = Math.Min(lines.Length, _ed.Lines.Count);
@@ -481,6 +538,7 @@ public sealed class MainForm : Form
                         case ".PB": InsertOwnLine(".PB", after: false); break;
                         case ".FIG": InsertOwnLine(".FIG ", after: true, caretAtEnd: true); break;
                         case ".#": ToggleComment(); break;
+                        case ".STYLESHEET": ChooseStylesheet(); break;
                     }
                     break;
                 case CmdKind.Char:
@@ -718,6 +776,8 @@ public sealed class MainForm : Form
             _path = Path.GetFullPath(path);
             _prefs.LastFolder = Path.GetDirectoryName(_path) ?? "";
             _ed.SetSavePoint();
+            // a new folder may hold a different stylesheet of the same name
+            if (Settings.StylesheetOf(_ed.Text) != null) Reparse();
             UpdateTitle();
             _stMsg.Text = $"Saved {Path.GetFileName(path)}";
             return true;
@@ -855,15 +915,18 @@ public sealed class MainForm : Form
 
     void EditSettings()
     {
-        var path = Settings.DefaultPath;
+        // with a .STYLESHEET line, edit that stylesheet; otherwise the user's own settings
+        var path = _settings.StylesheetPath ?? Settings.DefaultPath;
         if (!File.Exists(path)) File.WriteAllText(path, Settings.DefaultText, new UTF8Encoding(false));
         Process.Start(new ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true });
-        _stMsg.Text = "After saving the command file, choose Tools > Reload Commands";
+        _stMsg.Text = $"After saving {Path.GetFileName(path)}, choose Tools > Reload Commands";
     }
 
     void ReloadSettings()
     {
-        _settings = Settings.Load();
+        _settings = Settings.ForDocument(_ed.Text, _path);
+        var name = Settings.StylesheetOf(_ed.Text);
+        _sheetKey = name == null ? "" : name + "|" + (Settings.FindStylesheet(name, _path) ?? "?");
         BuildInsertMenu();
         _labels = Array.Empty<string>();
         ApplyMarginWidths();
@@ -988,6 +1051,45 @@ public sealed class MainForm : Form
         bool gutterOk = labels == $"{C(".H1").Style},begin {C(".CODE").Style},{C(".CODE").Style},end code,{_settings.BodyStyle}";
         if (!gutterOk) fails++;
         log.AppendLine($"{(gutterOk ? "PASS" : "FAIL")} gutter labels: {labels}");
+
+        // a .STYLESHEET first line switches the command set; without it the user's own returns
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (!ok) fails++;
+            log.AppendLine($"{(ok ? "PASS" : "FAIL")} {name}" + (ok || detail.Length == 0 ? "" : "\n     " + detail));
+        }
+        var sheetDir = Path.Combine(Path.GetTempPath(), "spw-selftest-sheet");
+        Directory.CreateDirectory(sheetDir);
+        File.WriteAllText(Path.Combine(sheetDir, "T.ss"), "## Law\n.SEC | para | section | | Section\n.H1 | para | level one | | Renamed\n");
+        File.WriteAllText(Path.Combine(sheetDir, "U.ss"), "## Other\n.ART | para | article | | Article\n");
+        var savedPath = _path;
+        _path = Path.Combine(sheetDir, "doc.spw");
+        _ed.Text = ".# a comment may come first" + N + ".STYLESHEET T" + N + ".SEC 1. Text" + N + ".H1 A" + N + ".BL item";
+        Reparse();
+        labels = string.Join(",", _parse!.Lines.Select(l => l.Label));
+        Check("stylesheet styles apply", labels == "comment,stylesheet,section,level one,bullet" && !_parse.Errors.Any(), labels);
+        bool menuHasSec = _insertMenu.DropDownItems.OfType<ToolStripMenuItem>().Any(m => m.Text!.StartsWith(".SEC"));
+        Check("stylesheet commands reach the Insert menu", menuHasSec);
+        _ed.Text = ".STYLESET T.ss" + N + ".SEC x";
+        Reparse();
+        Check(".STYLESET with an extension works too", _parse.Lines[1].Label == "section" && !_parse.Errors.Any());
+        _ed.Text = ".H1 A" + N + ".STYLESHEET T" + N + ".SEC x";
+        Reparse();
+        Check("stylesheet below the first line is a problem and is ignored",
+            _parse.Lines[1].Error?.Contains("first line") == true && _parse.Lines[2].Label == "?" && _settings.StylesheetPath == null);
+        _ed.Text = ".STYLESHEET Missing" + N + "x";
+        Reparse();
+        Check("a missing stylesheet is a problem", _parse.Lines[0].Error?.Contains("not found") == true, _parse.Lines[0].Error ?? "");
+        _ed.Text = "x";
+        SetStylesheetLine(Path.Combine(sheetDir, "T.ss"));
+        Check("Insert stylesheet adds the first line", _ed.Text == ".STYLESHEET T.ss" + N + "x", _ed.Text);
+        SetStylesheetLine(Path.Combine(sheetDir, "U.ss"));
+        Check("Insert stylesheet replaces the first line", _ed.Text == ".STYLESHEET U.ss" + N + "x" && _settings.Find(".ART") != null, _ed.Text);
+        _path = savedPath;
+        _ed.Text = "";
+        Reparse();
+        Check("no stylesheet: own settings again", _settings.StylesheetPath == null && _settings.Find(".ART") == null);
+        Directory.Delete(sheetDir, true);
 
         // every hotkey parses, and no two menu items share one
         var seen = new Dictionary<Keys, string>();
