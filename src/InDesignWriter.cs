@@ -368,7 +368,13 @@ public sealed class InDesignWriter
             if (k.KeepWithNext) w.WriteAttributeString("KeepWithNext", "1");
             if (k.Align == "Center") w.WriteAttributeString("Justification", "CenterAlign");
             if (k.List == "Bullet") w.WriteAttributeString("BulletsAndNumberingListType", "BulletList");
-            if (k.List == "Number") w.WriteAttributeString("BulletsAndNumberingListType", "NumberedList");
+            if (k.List == "Number")
+            {
+                w.WriteAttributeString("BulletsAndNumberingListType", "NumberedList");
+                // the first-item style starts over at 1; the ordinary one carries on
+                w.WriteAttributeString("NumberingContinue", k.RestartNumbering ? "false" : "true");
+                if (k.RestartNumbering) w.WriteAttributeString("NumberingStartAt", "1");
+            }
             if (k.Mono)
             {
                 w.WriteStartElement("Properties");

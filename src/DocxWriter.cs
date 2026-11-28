@@ -1,4 +1,4 @@
-﻿using System.IO.Compression;
+using System.IO.Compression;
 using System.Text;
 using System.Xml;
 
@@ -223,22 +223,21 @@ public sealed class DocxWriter
         w.WriteAttributeString("xmlns", "r", null, R);
         w.WriteStartElement("w", "body", W);
 
-        bool prevNumbered = false;
         Block? prev = null;
         foreach (var b in _doc.Blocks)
         {
             if (b is Paragraph p)
             {
-                bool numbered = StyleLook.For(p.Command).List == "Number";
-                if (numbered && !prevNumbered) _numGroups++;
+                var look = StyleLook.For(p.Command);
+                bool numbered = look.List == "Number";
+                // .NL1 starts a new list at 1; .NL continues the current one, as in InDesign
+                if (numbered && (look.RestartNumbering || _numGroups == 0)) _numGroups++;
                 WriteParagraph(w, p.Style, p.Runs, p.PageBreakBefore, numbered ? 1 + _numGroups : 0,
                     spaceBefore: prev is Table || (prev is Paragraph pp && pp.Command == ".CODE" && p.Command != ".CODE") ? 9 : -1);
-                prevNumbered = numbered;
             }
             else if (b is Table t)
             {
                 WriteTable(w, t);
-                prevNumbered = false;
             }
             prev = b;
         }

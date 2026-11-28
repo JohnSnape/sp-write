@@ -13,6 +13,7 @@ function describeStory(st) {
         var t = p.contents.toString().replace(/[\r\n]/g, "").replace(/﻿|\u0004/g, "#").substr(0, 40);
         var extra = "";
         if (p.startParagraph == StartParagraph.NEXT_PAGE) extra += " [next page]";
+        if (p.bulletsAndNumberingListType == ListType.NUMBERED_LIST) extra += " [#" + p.numberingResultNumber + "]";
         log("  " + p.appliedParagraphStyle.name + " | " + t + extra);
     }
     var csr = st.textStyleRanges, seen = {};

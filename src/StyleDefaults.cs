@@ -15,6 +15,7 @@ public sealed class StyleLook
     public bool KeepWithNext;
     public string Align = "Left";       // Left, Center
     public string List = "";            // "", "Bullet", "Number"
+    public bool RestartNumbering;       // the first item of a numbered list
 
     public static StyleLook For(string command) => command.ToUpperInvariant() switch
     {
@@ -29,6 +30,7 @@ public sealed class StyleLook
         ".BQ" => new() { LeftIndent = 24, RightIndent = 24, Italic = true },
         ".BL" => new() { LeftIndent = 18, FirstIndent = -12, SpaceAfter = 3, List = "Bullet" },
         ".NL" => new() { LeftIndent = 18, FirstIndent = -18, SpaceAfter = 3, List = "Number" },
+        ".NL1" => new() { LeftIndent = 18, FirstIndent = -18, SpaceAfter = 3, List = "Number", RestartNumbering = true },
         ".NOTE" or ".TIP" or ".WARN" => new() { LeftIndent = 18, RightIndent = 18, Size = 10 },
         ".CAP" => new() { Size = 9, Italic = true, SpaceAfter = 12 },
         ".CODE" => new() { Size = 9, Mono = true, SpaceAfter = 0, LeftIndent = 12 },

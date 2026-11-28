@@ -9,7 +9,7 @@
     <AssemblyName>SP-Write</AssemblyName>
     <RootNamespace>SPWrite</RootNamespace>
     <Product>SP-Write</Product>
-    <Version>0.1.1</Version>
+    <Version>0.1.2</Version>
     <Description>Plain-text manuscript editor with dot commands; exports ICML, IDML and DOCX for InDesign and Word.</Description>
     <Copyright>Copyright (c) 2026 John Snape</Copyright>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

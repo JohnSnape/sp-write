@@ -10,7 +10,8 @@ namespace SPWrite;
 /// </summary>
 public static class Importer
 {
-    static readonly Regex Numbered = new(@"^\d+[.)]\s+", RegexOptions.Compiled);
+    // 1-99 only: a paragraph that happens to start "8086. A DOS ..." is not a list item
+    static readonly Regex Numbered = new(@"^\d{1,2}[.)]\s+", RegexOptions.Compiled);
     static readonly Regex TableRule = new(@"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$", RegexOptions.Compiled);
     // greedy caption: captions may hold brackets of their own, such as [1] to [3]
     static readonly Regex Image = new(@"^\s*!\[(?<cap>.*)\]\((?<file>[^)\s]+)\)\s*$", RegexOptions.Compiled);
@@ -77,7 +78,12 @@ public static class Importer
             else if (line.StartsWith("# ")) { cmd = ".H1"; line = line[2..]; }
             else if (line.StartsWith("- ") || line.StartsWith("* ") && !line.StartsWith("**")) { cmd = ".BL"; line = line[2..]; }
             else if (line.StartsWith("> ")) { cmd = ".BQ"; line = line[2..]; }
-            else if (Numbered.IsMatch(line)) { cmd = ".NL"; line = Numbered.Replace(line, "", 1); }
+            else if (Numbered.IsMatch(line))
+            {
+                // "1." begins a list (numbering restarts); later numbers continue it
+                cmd = Regex.IsMatch(line, @"^0*1[.)]\s") ? ".NL1" : ".NL";
+                line = Numbered.Replace(line, "", 1);
+            }
             else if (line.StartsWith('.')) line = "\\" + line;   // keep a leading dot literal
 
             sb.Append(cmd == null ? line : cmd + " " + line.Trim()).Append("\r\n");

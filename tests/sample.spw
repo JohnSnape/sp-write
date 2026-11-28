@@ -6,8 +6,12 @@ The buffer must start on a page boundary. Use `JSR MLI` to make the call, and ch
 Text can be {red:red}, {blue:blue} or {green:green **with bold inside**}. A literal \*star\*, a \[bracket\] and a \{brace\}.
 .BL First bullet item
 .BL Second bullet item with *italic*
-.NL Numbered one
+.NL1 Numbered one
 .NL Numbered two
+A body paragraph between list items.
+.NL Numbered three, continuing
+.NL1 New list, back to one
+.NL New list two
 .H3 A Listing
 .CODE
          JSR MLI         ;call ProDOS

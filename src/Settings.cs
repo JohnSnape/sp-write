@@ -66,18 +66,26 @@ public sealed class Settings
             text = DefaultText;   // read-only folder etc.: run on the built-in set
         }
         var s = Parse(text);
-        // Anything the built-in set has that the file lacks (older file) is added back,
-        // so the parser always knows .END, .CODE, roles and so on.
+        // A command the built-in set has but the file lacks (a file from an older
+        // version) is added, next to its menu group, so new commands reach everyone.
         var defaults = Parse(DefaultText);
         foreach (var d in defaults.Commands)
-            if (s.Find(d.Name) == null && (d.Kind is CmdKind.Special or CmdKind.Role || d.Name == ".P"))
-                s.Add(d);
+            if (s.Find(d.Name) == null)
+                s.Insert(d);
         return s;
     }
 
     void Add(CommandDef c)
     {
         Commands.Add(c);
+        _byName[c.Name] = c;
+    }
+
+    /// <summary>Adds after the last command of the same menu group, or at the end.</summary>
+    void Insert(CommandDef c)
+    {
+        int at = Commands.FindLastIndex(x => x.Group == c.Group);
+        Commands.Insert(at < 0 ? Commands.Count : at + 1, c);
         _byName[c.Name] = c;
     }
 
@@ -150,7 +158,8 @@ public sealed class Settings
 .P1    | para    | body first     | Ctrl+9       | First paragraph after a heading
 .FH    | para    | figure header  | Ctrl+Shift+H | Figure header, such as Figure 3-1: The disk map
 .BL    | para    | bullet         | Ctrl+L       | Bulleted list item
-.NL    | para    | numbered       | Ctrl+Shift+L | Numbered list item
+.NL1   | para    | numbered list first | Ctrl+Shift+1 | First item of a numbered list; numbering restarts at 1
+.NL    | para    | numbered list  | Ctrl+Shift+L | Next item of a numbered list; numbering continues
 .BQ    | para    | quote          | Ctrl+Q       | Block quotation
 .NOTE  | para    | note           | Ctrl+Shift+O | Note or callout
 
