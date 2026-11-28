@@ -11,6 +11,8 @@ $out = "$root\dist\SP-Write"
 [xml]$proj = Get-Content "$src\SPWrite.csproj"
 $ver = $proj.Project.PropertyGroup.Version
 
+$running = Get-Process SP-Write -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$out\*" }
+if ($running) { throw "SP-Write is running from $out; close it first (it may hold unsaved work)." }
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 dotnet publish "$src\SPWrite.csproj" -c Release -r win-x64 --self-contained false -o $out -p:DebugType=none
 if ($LASTEXITCODE) { throw "publish failed" }

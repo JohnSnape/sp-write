@@ -360,6 +360,23 @@ public sealed class Parser
                 i += 2; continue;
             }
 
+            // ``code with a ` in it``: one space just inside the doubled ticks is dropped
+            if (!code && c == '`' && i + 1 < b && s[i + 1] == '`')
+            {
+                int j = s.IndexOf("``", i + 2, StringComparison.Ordinal);
+                if (j > i && j + 2 <= b)
+                {
+                    Flush();
+                    var inner = s[(i + 2)..j];
+                    if (inner.Length >= 2 && inner[0] == ' ' && inner[^1] == ' ') inner = inner[1..^1];
+                    outp.Add(new TextRun(inner, _s.StyleOf("@code", "inline code")));
+                    info.Highlights.Add((i, 2, HlKind.Marker));
+                    info.Highlights.Add((i + 2, j - i - 2, HlKind.InlineCode));
+                    info.Highlights.Add((j, 2, HlKind.Marker));
+                    i = j + 2; continue;
+                }
+            }
+
             if (!code && c == '`')
             {
                 int j = s.IndexOf('`', i + 1);

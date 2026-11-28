@@ -12,14 +12,28 @@ public static class Importer
 {
     static readonly Regex Numbered = new(@"^\d+[.)]\s+", RegexOptions.Compiled);
     static readonly Regex TableRule = new(@"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$", RegexOptions.Compiled);
+    // greedy caption: captions may hold brackets of their own, such as [1] to [3]
+    static readonly Regex Image = new(@"^\s*!\[(?<cap>.*)\]\((?<file>[^)\s]+)\)\s*$", RegexOptions.Compiled);
+    static readonly Regex AutoLink = new(@"<(?<url>(https?|mailto|ftp):[^>\s]+)>", RegexOptions.Compiled);
 
     public static string FromMarkdownStyle(string text)
     {
         var sb = new StringBuilder();
-        bool inCode = false, inTable = false;
+        bool inCode = false, inTable = false, inComment = false;
         foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
         {
             var line = raw;
+
+            // HTML comments become SP-Write comments: kept in the file, never exported
+            if (!inCode && (inComment || line.TrimStart().StartsWith("<!--")))
+            {
+                var body = line.Trim();
+                if (!inComment) body = body[4..];
+                inComment = !body.Contains("-->");
+                body = body.Replace("-->", "").Trim();
+                sb.Append(".# ").Append(body).Append("\r\n");
+                continue;
+            }
 
             // Markdown tables: | a | b | rows become a .TABLE block; the |---| rule goes
             if (!inCode && line.TrimStart().StartsWith('|'))
@@ -42,6 +56,20 @@ public static class Importer
                 sb.Append(line.Trim().Equals(".END", StringComparison.OrdinalIgnoreCase) ? line.Replace(".", "\\.") : line).Append("\r\n");
                 continue;
             }
+            // ![caption](images/file.png)  ->  .FIG images/file.png caption
+            var img = Image.Match(line);
+            if (img.Success)
+            {
+                var cap = img.Groups["cap"].Value.Trim();
+                sb.Append(".FIG ").Append(img.Groups["file"].Value);
+                if (cap.Length > 0) sb.Append(' ').Append(cap);
+                sb.Append("\r\n");
+                continue;
+            }
+
+            // <https://...> is just the address in print
+            line = AutoLink.Replace(line, "${url}");
+
             string? cmd = null;
             if (line.StartsWith("#### ")) { cmd = ".H4"; line = line[5..]; }
             else if (line.StartsWith("### ")) { cmd = ".H3"; line = line[4..]; }
