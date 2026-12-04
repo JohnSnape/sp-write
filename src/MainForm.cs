@@ -241,7 +241,8 @@ public sealed class MainForm : Form
         int n = Math.Min(lines.Length, _ed.Lines.Count);
 
         // gutter labels: only touch lines whose label changed
-        if (_labels.Length != n) Array.Resize(ref _labels, n);
+        // (lines added or removed shift the margin texts, so then every label is set again)
+        if (_labels.Length != n) _labels = new string[n];
         _ed.MarkerDeleteAll(MarkErr);
         for (int i = 0; i < n; i++)
         {
@@ -394,6 +395,8 @@ public sealed class MainForm : Form
         Item(edit, "&Paste", Keys.Control | Keys.V, () => _ed.Paste());
         Item(edit, "Select &All", Keys.Control | Keys.A, () => _ed.SelectAll());
         edit.DropDownItems.Add(new ToolStripSeparator());
+        Item(edit, "Remove &Blank Lines", Keys.None, RemoveBlankLines);
+        edit.DropDownItems.Add(new ToolStripSeparator());
         Item(edit, "&Find and Replace...", Keys.Control | Keys.F, ShowFind);
         Item(edit, "Find &Next", Keys.F3, () => { if (_find != null) _find.FindNext(); else ShowFind(); });
         Item(edit, "&Go to Line...", Keys.Control | Keys.G, GoToLine);
@@ -466,8 +469,8 @@ public sealed class MainForm : Form
             var label = c.Kind switch
             {
                 CmdKind.Role => RoleLabel(c),
-                CmdKind.Char => $"{Capital(c.Style)}\t{{{c.Name.TrimStart('@')}:text}}",
-                _ => $"{c.Name}\t{c.Description}",
+                CmdKind.Char => $"{Capital(c.Style)} {{{c.Name.TrimStart('@')}:text}}",
+                _ => $"{c.Name} {c.Description}",
             };
             var cmd = c;
             var mi = Item(_insertMenu, label.Replace("&", "&&"), Hotkey.Parse(c.Hotkey), () => InsertCommand(cmd));
@@ -482,14 +485,14 @@ public sealed class MainForm : Form
 
     static string RoleLabel(CommandDef c) => c.Name switch
     {
-        "@bold" => "Bold\t**text**",
-        "@italic" => "Italic\t*text*",
-        "@bolditalic" => "Bold Italic\t***text***",
-        "@code" => "Code in a Sentence\t`text`",
-        "@footnote" => "Footnote\t[^text]",
-        "@index" => "Index Entry\t[#entry]",
-        "@anchor" => "Link Anchor\t{anchor:NAME}",
-        "@link" => "Link to an Anchor\t{link:text|NAME}",
+        "@bold" => "Bold **text**",
+        "@italic" => "Italic *text*",
+        "@bolditalic" => "Bold Italic ***text***",
+        "@code" => "Code in a Sentence `text`",
+        "@footnote" => "Footnote [^text]",
+        "@index" => "Index Entry [#entry]",
+        "@anchor" => "Link Anchor {anchor:NAME}",
+        "@link" => "Link to an Anchor {link:text|NAME}",
         _ => c.Name,
     };
 
@@ -520,6 +523,53 @@ public sealed class MainForm : Form
             _ed.Styles[i].Font = _prefs.Font;
             _ed.Styles[i].SizeF = _prefs.FontSize;
         }
+    }
+
+    // ============================================================= edit actions
+
+    /// <summary>
+    /// Deletes blank lines in the selected lines, or in the whole manuscript when the
+    /// selection is within one line. Blank lines inside a listing are part of the listing
+    /// (the parser calls them code, not blank) and stay.
+    /// </summary>
+    void RemoveBlankLines()
+    {
+        Reparse();
+        var (a, b) = SelectedLines();
+        bool some = a != b;
+        if (!some) (a, b) = (0, _ed.Lines.Count - 1);
+        var lines = _parse!.Lines;
+        // one replacement, not one per line: deleting thousands of lines singly takes many seconds
+        int from = _ed.Lines[a].Position, to = _ed.Lines[b].EndPosition;
+        int caret = _ed.CurrentPosition, anchor = _ed.AnchorPosition, newCaret = caret, newAnchor = anchor;
+        int before = _ed.Lines.Count, pos = from;
+        var kept = new StringBuilder();
+        for (int i = a; i <= b; i++)
+        {
+            var text = _ed.Lines[i].Text;
+            if (lines[i].Kind == LineKind.Blank)
+            {
+                newCaret -= Math.Clamp(caret - pos, 0, text.Length);
+                newAnchor -= Math.Clamp(anchor - pos, 0, text.Length);
+            }
+            else kept.Append(text);
+            pos += text.Length;
+        }
+        if (kept.Length < to - from)
+        {
+            _ed.BeginUndoAction();
+            _ed.TargetStart = from; _ed.TargetEnd = to;
+            _ed.ReplaceTarget(kept.ToString());
+            _ed.EndUndoAction();
+            _ed.SetSelection(newCaret, newAnchor);
+            _ed.ScrollCaret();
+        }
+        int removed = before - _ed.Lines.Count;
+        Reparse();
+        var where = some ? " in the selection" : "";
+        _stMsg.Text = removed == 0 ? $"No blank lines to remove{where}"
+            : $"Removed {removed:N0} blank line{(removed == 1 ? "" : "s")}{where}";
+        _ed.Focus();
     }
 
     // =========================================================== insert actions
@@ -1051,6 +1101,39 @@ public sealed class MainForm : Form
         Case("anchor wraps selection", "PEN 1.010", 0, 9, () => InsertCommand(C("@anchor")), "{anchor:PEN 1.010}");
         Case("link around selection, caret at the target", "see 1.010 now", 4, 9, () => InsertCommand(C("@link")), "see {link:1.010|} now", 16);
         Case("link with no selection, caret on the text", "x", 1, 1, () => InsertCommand(C("@link")), "x{link:|}", 7);
+
+        // the Insert menu puts a space between a command and what it is
+        var menuText = _insertMenu.DropDownItems.OfType<ToolStripMenuItem>().Select(m => m.Text!).ToList();
+        bool spacedOk = menuText.Contains(".H1 " + C(".H1").Description) && menuText.Contains("Bold **text**") && !menuText.Any(t => t.Contains('\t'));
+        if (!spacedOk) fails++;
+        log.AppendLine($"{(spacedOk ? "PASS" : "FAIL")} Insert menu labels are spaced: {menuText[0]}");
+
+        Case("remove blank lines", "a" + N + N + N + "b" + N + "  \t" + N + "c" + N, 0, 0, RemoveBlankLines, "a" + N + "b" + N + "c" + N);
+        Case("remove blank lines at the top and the end", N + N + "a" + N + N + N, 0, 0, RemoveBlankLines, "a" + N);
+        Case("remove blank lines keeps those in a listing", "a" + N + N + ".CODE" + N + "x" + N + N + "y" + N + ".END" + N + N + "b", 0, 0, RemoveBlankLines,
+            "a" + N + ".CODE" + N + "x" + N + N + "y" + N + ".END" + N + "b");
+        Case("remove blank lines in a table", ".TABLE" + N + "a | b" + N + N + "c | d" + N + ".END", 0, 0, RemoveBlankLines,
+            ".TABLE" + N + "a | b" + N + "c | d" + N + ".END");
+        Case("remove blank lines only in the selection", "a" + N + N + "b" + N + N + "c", 0, 6, RemoveBlankLines, "a" + N + "b" + N + N + "c");
+        Case("remove blank lines keeps the caret on its text", "a" + N + N + "bcd", 6, 6, RemoveBlankLines, "a" + N + "bcd", 4);
+        Case("remove blank lines with none to remove", "a" + N + "b", 0, 0, RemoveBlankLines, "a" + N + "b");
+        _ed.Text = ".H1 a" + N + N + "b" + N + N + "c" + N + N + "d"; _ed.EmptyUndoBuffer();
+        bool Gutter() => _parse!.Lines.Select((l, i) => _ed.Lines[i].MarginText.Trim() == l.Label).All(x => x);
+        _ed.SetSelection(0, 0); RemoveBlankLines();
+        bool blankOk = Gutter() && _stMsg.Text == "Removed 3 blank lines";
+        var blankMsg = _stMsg.Text;
+        _ed.Undo(); Reparse();
+        blankOk &= _ed.Text == ".H1 a" + N + N + "b" + N + N + "c" + N + N + "d" && Gutter();
+        if (!blankOk) fails++;
+        log.AppendLine($"{(blankOk ? "PASS" : "FAIL")} one undo brings blank lines back, style column follows ({blankMsg})");
+        _ed.Text = string.Concat(Enumerable.Repeat("text" + N + N, 20000));
+        var clock = Stopwatch.StartNew();
+        _ed.SetSelection(0, 0); RemoveBlankLines();
+        long ms = clock.ElapsedMilliseconds;
+        clock.Restart(); _ed.InsertText(0, "x\r\n"); Reparse(); long re = clock.ElapsedMilliseconds;
+        bool bigOk = _ed.Lines.Count == 20002 && ms < 10000;
+        if (!bigOk) fails++;
+        log.AppendLine($"{(bigOk ? "PASS" : "FAIL")} 20,000 blank lines removed in {ms} ms; redraw after a new line {re} ms");
 
         // undo restores in one step
         _ed.Text = "a" + N + "b"; _ed.EmptyUndoBuffer();

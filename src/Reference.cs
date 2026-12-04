@@ -37,7 +37,7 @@ public static class Reference
         L($".BL A line with no command is a **{E(s.BodyStyle)}** paragraph.");
         L(".BL A command starts at the very beginning of the line, followed by a space and the text: `.H1 Opening a File`");
         L(".BL A paragraph command alone on its line styles the next line instead.");
-        L(".BL Blank lines are ignored, so use them freely to space out your work.");
+        L(".BL Blank lines are ignored, so use them freely to space out your work. Edit > Remove Blank Lines takes them out of the selected lines, or of the whole manuscript when nothing is selected; blank lines inside a `.CODE` listing stay.");
         L(".BL The left margin shows each paragraph's line number and the style it will get. A red dot marks a problem: F8 jumps to the next one and the status bar says what is wrong.");
         L(".BL The Insert menu lists every command with its key. With text selected, a paragraph key applies to every selected line, and a text-style key wraps the selection.");
 

@@ -26,6 +26,7 @@ Command | Meaning
 - **One line, one paragraph.** Long lines wrap on screen. The left margin numbers only the start of each paragraph, so you can see where paragraphs begin.
 - **Style column.** A second margin shows the style each line will get (`h1`, `body first`, `code`...). Problems such as an unclosed `.CODE` or an unknown command get a red dot; F8 jumps to the next one.
 - **Insert menu** with a key for every command (Ctrl+1 to Ctrl+4 headings, Ctrl+B bold, Ctrl+Shift+K code block...). With text selected, a paragraph key restyles every selected line and a text key wraps the selection.
+- **Remove Blank Lines** (Edit menu) deletes the blank lines in the selection, or in the whole manuscript when nothing is selected. Blank lines inside a `.CODE` listing stay.
 - **Real InDesign structure:** paragraph and character styles, footnotes, tables with header rows, index entries, page breaks, and colored text styles.
 - **Your style names.** Commands map to the style names in your template through a plain settings file (Tools > Edit Commands and Style Names). Add your own paragraph commands and character styles there.
 - **Plain-text files.** Manuscripts are UTF-8 text with the `.spw` extension. Tools > Open .spw Files with SP-Write makes a double-click open them in SP-Write (current user only, no admin rights needed).
